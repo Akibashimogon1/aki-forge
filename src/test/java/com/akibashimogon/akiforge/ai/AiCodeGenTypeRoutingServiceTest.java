@@ -26,4 +26,16 @@ class AiCodeGenTypeRoutingServiceTest {
         assertEquals(CodeGenTypeEnum.HTML,
                 routingService.routeCodeGenType("做一个简单的个人介绍页面"));
     }
+
+    @Test
+    void routesOrderQueryPageToHtml() {
+        assertEquals(CodeGenTypeEnum.HTML,
+                routingService.routeCodeGenType("帮我做个订单查询页，能校验订单号并分页浏览结果"));
+    }
+
+    @Test
+    void routesUserManagementAdminToVueProject() {
+        assertEquals(CodeGenTypeEnum.VUE_PROJECT,
+                routingService.routeCodeGenType("做个用户管理后台，带侧边栏和权限控制"));
+    }
 }

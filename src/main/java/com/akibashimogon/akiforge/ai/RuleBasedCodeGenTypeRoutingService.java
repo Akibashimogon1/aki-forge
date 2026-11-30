@@ -11,9 +11,8 @@ import java.util.Objects;
 public class RuleBasedCodeGenTypeRoutingService implements AiCodeGenTypeRoutingService {
 
     private static final List<String> VUE_PROJECT_KEYWORDS = List.of(
-            "登录", "注册", "用户管理", "后台", "管理端", "dashboard", "仪表盘", "数据",
-            "表格", "表单", "商城", "购物车", "订单", "多页", "多个页面", "路由",
-            "权限", "侧边栏", "导航栏"
+            "登录", "注册", "用户管理", "后台", "管理端", "dashboard", "仪表盘",
+            "商城", "购物车", "多页", "多个页面", "路由", "权限", "侧边栏", "vue", "admin"
     );
 
     private static final List<String> MULTI_FILE_KEYWORDS = List.of(

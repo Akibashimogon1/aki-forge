@@ -31,15 +31,24 @@ public class ProjectBuilderNode {
             String buildResultDir;
             // 一定是 Vue 项目类型：使用 VueProjectBuilder 进行构建
             try {
-                VueProjectBuilder vueBuilder = SpringContextUtil.getBean(VueProjectBuilder.class);
-                // 执行 Vue 项目构建（npm install + npm run build）
-                boolean buildSuccess = vueBuilder.buildProject(generatedCodeDir);
-                if (buildSuccess) {
-                    // 构建成功，返回 dist 目录路径
-                    buildResultDir = generatedCodeDir + File.separator + "dist";
-                    log.info("Vue 项目构建成功，dist 目录: {}", buildResultDir);
+                File distDirectory = new File(generatedCodeDir, "dist");
+                File distIndex = new File(distDirectory, "index.html");
+                File sourceDirectory = new File(generatedCodeDir, "src");
+                if (distIndex.isFile()
+                        && distIndex.lastModified() >= getLatestFileModifiedTime(sourceDirectory)) {
+                    buildResultDir = distDirectory.getPath();
+                    log.info("检测到新鲜 dist，跳过重复构建");
                 } else {
-                    throw new BusinessException(ErrorCode.SYSTEM_ERROR, "Vue 项目构建失败");
+                    VueProjectBuilder vueBuilder = SpringContextUtil.getBean(VueProjectBuilder.class);
+                    // 执行 Vue 项目构建（npm install + npm run build）
+                    boolean buildSuccess = vueBuilder.buildProject(generatedCodeDir);
+                    if (buildSuccess) {
+                        // 构建成功，返回 dist 目录路径
+                        buildResultDir = generatedCodeDir + File.separator + "dist";
+                        log.info("Vue 项目构建成功，dist 目录: {}", buildResultDir);
+                    } else {
+                        throw new BusinessException(ErrorCode.SYSTEM_ERROR, "Vue 项目构建失败");
+                    }
                 }
             } catch (Exception e) {
                 log.error("Vue 项目构建异常: {}", e.getMessage(), e);
@@ -51,5 +60,21 @@ public class ProjectBuilderNode {
             log.info("项目构建节点完成，最终目录: {}", buildResultDir);
             return WorkflowContext.saveContext(context);
         });
+    }
+
+    private static long getLatestFileModifiedTime(File directory) {
+        File[] files = directory.listFiles();
+        if (files == null) {
+            return Long.MAX_VALUE;
+        }
+        long latestModifiedTime = 0L;
+        for (File file : files) {
+            if (file.isFile()) {
+                latestModifiedTime = Math.max(latestModifiedTime, file.lastModified());
+            } else if (file.isDirectory()) {
+                latestModifiedTime = Math.max(latestModifiedTime, getLatestFileModifiedTime(file));
+            }
+        }
+        return latestModifiedTime;
     }
 }
