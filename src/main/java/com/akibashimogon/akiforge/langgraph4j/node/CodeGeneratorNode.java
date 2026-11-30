@@ -2,6 +2,9 @@ package com.akibashimogon.akiforge.langgraph4j.node;
 
 import com.akibashimogon.akiforge.constant.AppConstant;
 import com.akibashimogon.akiforge.core.AiCodeGeneratorFacade;
+import com.akibashimogon.akiforge.exception.BusinessException;
+import com.akibashimogon.akiforge.exception.ErrorCode;
+import com.akibashimogon.akiforge.langgraph4j.WorkflowStreamRegistry;
 import com.akibashimogon.akiforge.langgraph4j.model.QualityResult;
 import com.akibashimogon.akiforge.langgraph4j.state.WorkflowContext;
 import com.akibashimogon.akiforge.model.enums.CodeGenTypeEnum;
@@ -31,12 +34,23 @@ public class CodeGeneratorNode {
             // 获取 AI 代码生成外观服务
             AiCodeGeneratorFacade codeGeneratorFacade = SpringContextUtil.getBean(AiCodeGeneratorFacade.class);
             log.info("开始生成代码，类型: {} ({})", generationType.getValue(), generationType.getText());
-            // 先使用固定的 appId (后续再整合到业务中)
-            Long appId = 0L;
+            Long appId = context.getAppId();
+            if (appId == null) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "应用 ID 不能为空");
+            }
             // 调用流式代码生成
             Flux<String> codeStream = codeGeneratorFacade.generateAndSaveCodeStream(userMessage, generationType, appId);
-            // 同步等待流式输出完成
-            codeStream.blockLast(Duration.ofMinutes(10)); // 最多等待 10 分钟
+            String streamId = context.getStreamId();
+            WorkflowStreamRegistry.StreamChannel channel = streamId == null
+                    ? null
+                    : WorkflowStreamRegistry.get(streamId);
+            if (channel != null && channel.tryConsume()) {
+                codeStream
+                        .doOnNext(channel.getConsumer())
+                        .blockLast(Duration.ofMinutes(10));
+            } else {
+                codeStream.blockLast(Duration.ofMinutes(10));
+            }
             // 根据类型设置生成目录
             String generatedCodeDir = String.format("%s/%s_%s", AppConstant.CODE_OUTPUT_ROOT_DIR, generationType.getValue(), appId);
             log.info("AI 代码生成完成，生成目录: {}", generatedCodeDir);

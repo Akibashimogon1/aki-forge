@@ -73,14 +73,6 @@ langchain4j:
       temperature: 0.1
       log-requests: true
       log-responses: true
-    # 智能路由 AI 模型配置（用于简单的分类任务）
-    routing-chat-model:
-      base-url: https://api.deepseek.com
-      api-key: ${DEEPSEEK_API_KEY}
-      model-name: deepseek-flash
-      max-tokens: 100
-      log-requests: true
-      log-responses: true
 # 添加 COS 对象存储配置（需要从腾讯云获取）
 cos:
   client:

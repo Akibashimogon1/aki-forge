@@ -1,30 +1,29 @@
 package com.akibashimogon.akiforge.ai;
 
 import com.akibashimogon.akiforge.model.enums.CodeGenTypeEnum;
-import jakarta.annotation.Resource;
-import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
-@Slf4j
-@SpringBootTest
-public class AiCodeGenTypeRoutingServiceTest {
+class AiCodeGenTypeRoutingServiceTest {
 
-    @Resource
-    private AiCodeGenTypeRoutingService aiCodeGenTypeRoutingService;
+    private final AiCodeGenTypeRoutingService routingService = new RuleBasedCodeGenTypeRoutingService();
 
     @Test
-    public void testRouteCodeGenType() {
-        String userPrompt = "做一个简单的个人介绍页面";
-        CodeGenTypeEnum result = aiCodeGenTypeRoutingService.routeCodeGenType(userPrompt);
-        log.info("用户需求: {} -> {}", userPrompt, result.getValue());
-        userPrompt = "做一个公司官网，需要首页、关于我们、联系我们三个页面";
-        result = aiCodeGenTypeRoutingService.routeCodeGenType(userPrompt);
-        log.info("用户需求: {} -> {}", userPrompt, result.getValue());
-        userPrompt = "做一个电商管理系统，包含用户管理、商品管理、订单管理，需要路由和状态管理";
-        result = aiCodeGenTypeRoutingService.routeCodeGenType(userPrompt);
-        log.info("用户需求: {} -> {}", userPrompt, result.getValue());
+    void routesVueProjectBeforeMultiFile() {
+        assertEquals(CodeGenTypeEnum.VUE_PROJECT,
+                routingService.routeCodeGenType("做一个商城系统，要求拆分成多个文件"));
+    }
+
+    @Test
+    void routesMultiFileWhenNoVueKeywordMatches() {
+        assertEquals(CodeGenTypeEnum.MULTI_FILE,
+                routingService.routeCodeGenType("做一个个人主页，包含多个 HTML 文件"));
+    }
+
+    @Test
+    void defaultsToHtmlWhenNoKeywordMatches() {
+        assertEquals(CodeGenTypeEnum.HTML,
+                routingService.routeCodeGenType("做一个简单的个人介绍页面"));
     }
 }

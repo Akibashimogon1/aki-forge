@@ -10,12 +10,12 @@ import com.mybatisflex.spring.service.impl.ServiceImpl;
 import com.akibashimogon.akiforge.ai.AiCodeGenTypeRoutingService;
 import com.akibashimogon.akiforge.ai.AiCodeGenTypeRoutingServiceFactory;
 import com.akibashimogon.akiforge.constant.AppConstant;
-import com.akibashimogon.akiforge.core.AiCodeGeneratorFacade;
 import com.akibashimogon.akiforge.core.builder.VueProjectBuilder;
 import com.akibashimogon.akiforge.core.handler.StreamHandlerExecutor;
 import com.akibashimogon.akiforge.exception.BusinessException;
 import com.akibashimogon.akiforge.exception.ErrorCode;
 import com.akibashimogon.akiforge.exception.ThrowUtils;
+import com.akibashimogon.akiforge.langgraph4j.CodeGenWorkflow;
 import com.akibashimogon.akiforge.model.dto.app.AppAddRequest;
 import com.akibashimogon.akiforge.model.dto.app.AppQueryRequest;
 import com.akibashimogon.akiforge.model.entity.App;
@@ -62,9 +62,6 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
     private UserService userService;
 
     @Resource
-    private AiCodeGeneratorFacade aiCodeGeneratorFacade;
-
-    @Resource
     private ChatHistoryService chatHistoryService;
 
     @Resource
@@ -107,7 +104,8 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
                         .build()
         );
         // 7. 调用 AI 生成代码（流式）
-        Flux<String> codeStream = aiCodeGeneratorFacade.generateAndSaveCodeStream(message, codeGenTypeEnum, appId);
+        Flux<String> codeStream = new CodeGenWorkflow()
+                .executeWorkflowWithFlux(message, appId, loginUser.getId(), codeGenTypeEnum);
         // 8. 收集 AI 响应的内容，并且在完成后保存记录到对话历史
         return streamHandlerExecutor.doExecute(codeStream, chatHistoryService, appId, loginUser, codeGenTypeEnum)
                 .doFinally(signalType -> {

@@ -36,6 +36,14 @@ public class WorkflowContext implements Serializable {
      */
     private String originalPrompt;
 
+    private Long appId;
+
+    private Long userId;
+
+    private int retryCount;
+
+    private String streamId;
+
     /**
      * 增强后的提示词
      */

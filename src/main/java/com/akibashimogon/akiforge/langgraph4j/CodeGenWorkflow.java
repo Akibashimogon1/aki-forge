@@ -148,6 +148,39 @@ public class CodeGenWorkflow {
         });
     }
 
+    public Flux<String> executeWorkflowWithFlux(String prompt, Long appId, Long userId, CodeGenTypeEnum presetType) {
+        return Flux.create(sink -> {
+            String channelId = WorkflowStreamRegistry.register(sink::next);
+            Thread.startVirtualThread(() -> {
+                try {
+                    CompiledGraph<MessagesState<String>> workflow = createWorkflow();
+                    WorkflowContext initialContext = WorkflowContext.builder()
+                            .originalPrompt(prompt)
+                            .currentStep("初始化")
+                            .appId(appId)
+                            .userId(userId)
+                            .generationType(presetType)
+                            .streamId(channelId)
+                            .build();
+                    log.info("开始执行代码生成工作流");
+                    for (NodeOutput<MessagesState<String>> step : workflow.stream(
+                            Map.of(WorkflowContext.WORKFLOW_CONTEXT_KEY, initialContext))) {
+                        WorkflowContext currentContext = WorkflowContext.getContext(step.state());
+                        if (currentContext != null) {
+                            log.info("--- {} 节点完成 ---", currentContext.getCurrentStep());
+                        }
+                    }
+                    sink.complete();
+                } catch (Exception e) {
+                    log.error("工作流执行失败: {}", e.getMessage(), e);
+                    sink.error(e);
+                } finally {
+                    WorkflowStreamRegistry.remove(channelId);
+                }
+            });
+        });
+    }
+
     /**
      * 格式化 SSE 事件的辅助方法
      */
@@ -236,6 +269,10 @@ public class CodeGenWorkflow {
         // 如果质检失败，重新生成代码
         if (qualityResult == null || !qualityResult.getIsValid()) {
             log.error("代码质检失败，需要重新生成代码");
+            if (context.getRetryCount() >= 2) {
+                log.warn("代码质检失败次数已达到上限，按生成类型继续结束工作流");
+                return routeBuildOrSkip(state);
+            }
             return "fail";
         }
         // 质检通过，使用原有的构建路由逻辑

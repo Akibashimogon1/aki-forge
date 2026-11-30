@@ -13,6 +13,7 @@ import org.bsc.langgraph4j.prebuilt.MessagesState;
 import java.io.File;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import static org.bsc.langgraph4j.action.AsyncNodeAction.node_async;
 
@@ -28,6 +29,7 @@ public class CodeQualityCheckNode {
             log.info("执行节点: 代码质量检查");
             String generatedCodeDir = context.getGeneratedCodeDir();
             QualityResult qualityResult;
+            long checkStartedAt = System.nanoTime();
             try {
                 // 1. 读取并拼接代码文件内容
                 String codeContent = readAndConcatenateCodeFiles(generatedCodeDir);
@@ -47,12 +49,19 @@ public class CodeQualityCheckNode {
             } catch (Exception e) {
                 log.error("代码质量检查异常: {}", e.getMessage(), e);
                 qualityResult = QualityResult.builder()
-                        .isValid(true) // 异常直接跳到下一个步骤
+                        .isValid(false)
+                        .errors(List.of("质检异常：" + e.getClass().getSimpleName() + ": " + e.getMessage()))
+                        .suggestions(List.of("请检查生成代码并重试"))
                         .build();
             }
+            log.info("代码质量检查耗时: {} ms",
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - checkStartedAt));
             // 3. 更新状态
             context.setCurrentStep("代码质量检查");
             context.setQualityResult(qualityResult);
+            if (!qualityResult.getIsValid()) {
+                context.setRetryCount(context.getRetryCount() + 1);
+            }
             return WorkflowContext.saveContext(context);
         });
     }
