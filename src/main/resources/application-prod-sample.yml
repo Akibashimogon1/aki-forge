@@ -1,14 +1,12 @@
-# 线上配置文件模板
-# @author <a href="https://github.com/liyupi">程序员鱼皮</a>
-# @from <a href="https://codefather.cn">编程导航</a>
+# 线上配置文件模板（复制为 application-prod.yml 后填写真实值）
 spring:
   application:
     name: aki-forge-backend
   # mysql
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://<Your IP>:3306/yu_ai_code_mother
-    username: yu_ai_code_mother_user
+    url: jdbc:mysql://<Your IP>:3306/aki_forge
+    username: aki_forge_user
     password: 12345678
   # redis
   data:

@@ -6,7 +6,7 @@
 #   停止： powershell -ExecutionPolicy Bypass -File scripts\dev-mysql.ps1 stop
 #   状态： powershell -ExecutionPolicy Bypass -File scripts\dev-mysql.ps1 status
 #
-# 连接信息：127.0.0.1:3306  root / 123456  库名 yu_ai_code_mother
+# 连接信息：127.0.0.1:3306  root / 123456  库名 aki_forge
 
 param([string]$Action = "start")
 
