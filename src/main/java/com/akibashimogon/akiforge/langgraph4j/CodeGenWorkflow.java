@@ -37,7 +37,6 @@ public class CodeGenWorkflow {
         try {
             return new MessagesStateGraph<String>()
                     // 添加节点 - 使用完整实现的节点
-                    .addNode("image_collector", ImageCollectorNode.create())
                     .addNode("prompt_enhancer", PromptEnhancerNode.create())
                     .addNode("router", RouterNode.create())
                     .addNode("code_generator", CodeGeneratorNode.create())
@@ -45,8 +44,7 @@ public class CodeGenWorkflow {
                     .addNode("project_builder", ProjectBuilderNode.create())
 
                     // 添加边
-                    .addEdge(START, "image_collector")
-                    .addEdge("image_collector", "prompt_enhancer")
+                    .addEdge(START, "prompt_enhancer")
                     .addEdge("prompt_enhancer", "router")
                     .addEdge("router", "code_generator")
                     .addEdge("code_generator", "code_quality_check")

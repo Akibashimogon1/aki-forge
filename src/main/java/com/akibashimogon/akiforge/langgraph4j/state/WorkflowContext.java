@@ -1,7 +1,5 @@
 package com.akibashimogon.akiforge.langgraph4j.state;
 
-import com.akibashimogon.akiforge.langgraph4j.model.ImageCollectionPlan;
-import com.akibashimogon.akiforge.langgraph4j.model.ImageResource;
 import com.akibashimogon.akiforge.langgraph4j.model.QualityResult;
 import com.akibashimogon.akiforge.model.enums.CodeGenTypeEnum;
 import lombok.AllArgsConstructor;
@@ -12,7 +10,6 @@ import org.bsc.langgraph4j.prebuilt.MessagesState;
 
 import java.io.Serial;
 import java.io.Serializable;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -38,16 +35,6 @@ public class WorkflowContext implements Serializable {
      * 用户原始输入的提示词
      */
     private String originalPrompt;
-
-    /**
-     * 图片资源字符串
-     */
-    private String imageListStr;
-
-    /**
-     * 图片资源列表
-     */
-    private List<ImageResource> imageList;
 
     /**
      * 增强后的提示词
@@ -78,19 +65,6 @@ public class WorkflowContext implements Serializable {
      * 错误信息
      */
     private String errorMessage;
-
-    /**
-     * 图片收集计划
-     */
-    private ImageCollectionPlan imageCollectionPlan;
-
-    /**
-     * 并发图片收集的中间结果字段
-     */
-    private List<ImageResource> contentImages;
-    private List<ImageResource> illustrations;
-    private List<ImageResource> diagrams;
-    private List<ImageResource> logos;
 
     @Serial
     private static final long serialVersionUID = 1L;
