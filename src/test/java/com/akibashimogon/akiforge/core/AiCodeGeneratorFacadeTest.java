@@ -3,6 +3,7 @@ package com.akibashimogon.akiforge.core;
 import com.akibashimogon.akiforge.model.enums.CodeGenTypeEnum;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import reactor.core.publisher.Flux;
@@ -11,6 +12,7 @@ import java.io.File;
 import java.util.List;
 
 @SpringBootTest
+@Disabled("集成测试：依赖真实模型调用，改由 EvalRunner 覆盖")
 class AiCodeGeneratorFacadeTest {
 
     @Resource
