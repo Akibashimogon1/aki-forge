@@ -1,6 +1,5 @@
 # 数据库初始化脚本
 # aki-forge
-# 表结构源自 upstream 项目 yu-ai-code-mother（Apache-2.0），已按本项目命名调整
 
 -- 创建库
 create database if not exists aki_forge;
