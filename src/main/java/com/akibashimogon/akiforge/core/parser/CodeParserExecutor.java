@@ -8,7 +8,7 @@ import com.akibashimogon.akiforge.model.enums.CodeGenTypeEnum;
  * 代码解析执行器
  * 根据代码生成类型执行相应的解析逻辑
  *
- * @author <a href="https://github.com/akiba-shimogon">akiba-shimogon</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
+ * @author <a href="https://github.com/Akibashimogon1">Akibashimogon1</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
  */
 public class CodeParserExecutor {
 

@@ -18,7 +18,7 @@ import lombok.NoArgsConstructor;
 /**
  * 用户 实体类。
  *
- * @author <a href="https://github.com/akiba-shimogon">akiba-shimogon</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
+ * @author <a href="https://github.com/Akibashimogon1">Akibashimogon1</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
  */
 @Data
 @Builder

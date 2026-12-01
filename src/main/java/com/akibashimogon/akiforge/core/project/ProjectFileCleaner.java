@@ -30,7 +30,7 @@ import java.util.stream.Stream;
  * 这里从入口文件出发解析 import 关系，把不可达的 {@code .vue}/{@code .js} 移到 {@code .trash} 目录，
  * 而不是直接删除，便于人工核对与恢复。解析不出引用关系时直接跳过，避免误删。
  *
- * @author <a href="https://github.com/akiba-shimogon">akiba-shimogon</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
+ * @author <a href="https://github.com/Akibashimogon1">Akibashimogon1</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
  */
 @Slf4j
 public final class ProjectFileCleaner {

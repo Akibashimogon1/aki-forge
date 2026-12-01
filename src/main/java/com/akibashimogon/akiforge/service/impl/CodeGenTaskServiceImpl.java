@@ -33,7 +33,7 @@ import java.util.concurrent.Semaphore;
  * 提交与执行分离：提交只落任务、开虚拟线程，立刻返回 taskId；执行阶段限制全局并发 4 个、
  * 单用户同时 1 个，超出的任务停在 queued 等待，事件通过 {@link TaskStreamHub} 按 taskId 推送。
  *
- * @author <a href="https://github.com/akiba-shimogon">akiba-shimogon</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
+ * @author <a href="https://github.com/Akibashimogon1">Akibashimogon1</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
  */
 @Service
 @Slf4j

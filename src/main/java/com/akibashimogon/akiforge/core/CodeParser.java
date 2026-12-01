@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
  * 代码解析器
  * 提供静态方法解析不同类型的代码内容
  *
- * @author <a href="https://github.com/akiba-shimogon">akiba-shimogon</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
+ * @author <a href="https://github.com/Akibashimogon1">Akibashimogon1</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
  */
 @Deprecated
 public class CodeParser {

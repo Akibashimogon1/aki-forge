@@ -19,7 +19,7 @@ import java.time.LocalDateTime;
  * 生成是分钟级的长任务，把任务从 HTTP 请求里拆出来：提交只落一条任务并返回 taskId，
  * 真正的生成在后台线程执行，进度与产物事件按 taskId 订阅。
  *
- * @author <a href="https://github.com/akiba-shimogon">akiba-shimogon</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
+ * @author <a href="https://github.com/Akibashimogon1">Akibashimogon1</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
  */
 @Data
 @Builder

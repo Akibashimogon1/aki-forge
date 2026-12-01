@@ -19,7 +19,7 @@ import java.util.Map;
  * 内存里的 {@link TaskStreamHub} 只负责热路径广播，进程重启后内存缓冲就没了；
  * 这里把同一批事件按顺序写进 Redis，重启后仍能按 {@code afterSeq} 回放出完整代码块和终态。
  *
- * @author <a href="https://github.com/akiba-shimogon">akiba-shimogon</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
+ * @author <a href="https://github.com/Akibashimogon1">Akibashimogon1</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
  */
 @Slf4j
 @Component

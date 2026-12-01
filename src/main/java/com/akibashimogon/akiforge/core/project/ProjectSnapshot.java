@@ -15,7 +15,7 @@ import java.util.List;
  * 源码与产物复制到 {@code .aki-backup} 下，构建失败时整体还原，保证"改坏了能退回去"。
  * 只保留最近一份快照，避免磁盘无限增长。
  *
- * @author <a href="https://github.com/akiba-shimogon">akiba-shimogon</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
+ * @author <a href="https://github.com/Akibashimogon1">Akibashimogon1</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
  */
 @Slf4j
 public final class ProjectSnapshot {

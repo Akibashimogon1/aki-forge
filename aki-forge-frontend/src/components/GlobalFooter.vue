@@ -1,7 +1,7 @@
 <template>
   <a-layout-footer class="footer">
     <div class="footer-content">
-      <p class="copyright">AkiForge · 生成即构建，构建即验证 · © 2026 akiba-shimogon</p>
+      <p class="copyright">AkiForge · 生成即构建，构建即验证 · © 2026 Akibashimogon1</p>
     </div>
   </a-layout-footer>
 </template>
