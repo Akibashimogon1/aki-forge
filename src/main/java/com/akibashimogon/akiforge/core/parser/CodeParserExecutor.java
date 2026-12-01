@@ -16,6 +16,8 @@ public class CodeParserExecutor {
 
     private static final MultiFileCodeParser multiFileCodeParser = new MultiFileCodeParser();
 
+    private static final VueProjectCodeParser vueProjectCodeParser = new VueProjectCodeParser();
+
     /**
      * 执行代码解析
      *
@@ -27,6 +29,7 @@ public class CodeParserExecutor {
         return switch (codeGenTypeEnum) {
             case HTML -> htmlCodeParser.parseCode(codeContent);
             case MULTI_FILE -> multiFileCodeParser.parseCode(codeContent);
+            case VUE_PROJECT -> vueProjectCodeParser.parseCode(codeContent);
             default -> throw new BusinessException(ErrorCode.SYSTEM_ERROR, "不支持的代码生成类型");
         };
     }

@@ -4,14 +4,12 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.akibashimogon.akiforge.ai.guardrail.PromptSafetyInputGuardrail;
 import com.akibashimogon.akiforge.ai.guardrail.RetryOutputGuardrail;
-import com.akibashimogon.akiforge.ai.tools.*;
 import com.akibashimogon.akiforge.exception.BusinessException;
 import com.akibashimogon.akiforge.exception.ErrorCode;
 import com.akibashimogon.akiforge.model.enums.CodeGenTypeEnum;
 import com.akibashimogon.akiforge.service.ChatHistoryService;
 import com.akibashimogon.akiforge.utils.SpringContextUtil;
 import dev.langchain4j.community.store.memory.chat.redis.RedisChatMemoryStore;
-import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
@@ -38,9 +36,6 @@ public class AiCodeGeneratorServiceFactory {
 
     @Resource
     private ChatHistoryService chatHistoryService;
-
-    @Resource
-    private ToolManager toolManager;
 
     /**
      * AI 服务实例缓存
@@ -99,21 +94,13 @@ public class AiCodeGeneratorServiceFactory {
         // 从数据库中加载对话历史到记忆中
         chatHistoryService.loadChatHistoryToMemory(appId, chatMemory, 20);
         return switch (codeGenType) {
-            // Vue 项目生成，使用工具调用和推理模型
+            // Vue 项目生成，使用流式模型一次性输出项目文本
             case VUE_PROJECT -> {
                 // 使用多例模式的 StreamingChatModel 解决并发问题
-                StreamingChatModel reasoningStreamingChatModel = SpringContextUtil.getBean("reasoningStreamingChatModelPrototype", StreamingChatModel.class);
+                StreamingChatModel streamingChatModel = SpringContextUtil.getBean("streamingChatModelPrototype", StreamingChatModel.class);
                 yield AiServices.builder(AiCodeGeneratorService.class)
                         .chatModel(chatModel)
-                        .streamingChatModel(reasoningStreamingChatModel)
-                        .chatMemoryProvider(memoryId -> chatMemory)
-                        .tools(toolManager.getAllTools())
-                        // 处理工具调用幻觉问题
-                        .hallucinatedToolNameStrategy(toolExecutionRequest ->
-                                ToolExecutionResultMessage.from(toolExecutionRequest,
-                                        "Error: there is no tool called " + toolExecutionRequest.name())
-                        )
-                        .maxSequentialToolsInvocations(20)  // 最多连续调用 20 次工具
+                        .streamingChatModel(streamingChatModel)
                         .inputGuardrails(new PromptSafetyInputGuardrail()) // 添加输入护轨
 //                        .outputGuardrails(new RetryOutputGuardrail()) // 添加输出护轨，为了流式输出，这里不使用
                         .build();

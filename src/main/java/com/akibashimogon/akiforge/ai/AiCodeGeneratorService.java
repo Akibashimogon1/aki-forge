@@ -2,10 +2,7 @@ package com.akibashimogon.akiforge.ai;
 
 import com.akibashimogon.akiforge.ai.model.HtmlCodeResult;
 import com.akibashimogon.akiforge.ai.model.MultiFileCodeResult;
-import dev.langchain4j.service.MemoryId;
 import dev.langchain4j.service.SystemMessage;
-import dev.langchain4j.service.TokenStream;
-import dev.langchain4j.service.UserMessage;
 import reactor.core.publisher.Flux;
 
 public interface AiCodeGeneratorService {
@@ -53,5 +50,5 @@ public interface AiCodeGeneratorService {
      * @return AI 的输出结果
      */
     @SystemMessage(fromResource = "prompt/codegen-vue-project-system-prompt.txt")
-    TokenStream generateVueProjectCodeStream(@MemoryId long appId, @UserMessage String userMessage);
+    Flux<String> generateVueProjectCodeStream(String userMessage);
 }

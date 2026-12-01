@@ -6,9 +6,11 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.TestPropertySource;
 
 @Slf4j
 @SpringBootTest
+@TestPropertySource(properties = "DEEPSEEK_API_KEY=test-placeholder")
 public class AiConcurrentTest {
 
     @Resource

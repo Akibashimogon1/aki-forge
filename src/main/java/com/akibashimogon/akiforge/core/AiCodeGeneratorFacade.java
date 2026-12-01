@@ -1,23 +1,15 @@
 package com.akibashimogon.akiforge.core;
 
-import cn.hutool.json.JSONUtil;
 import com.akibashimogon.akiforge.ai.AiCodeGeneratorService;
 import com.akibashimogon.akiforge.ai.AiCodeGeneratorServiceFactory;
 import com.akibashimogon.akiforge.ai.model.HtmlCodeResult;
 import com.akibashimogon.akiforge.ai.model.MultiFileCodeResult;
-import com.akibashimogon.akiforge.ai.model.message.AiResponseMessage;
-import com.akibashimogon.akiforge.ai.model.message.ToolExecutedMessage;
-import com.akibashimogon.akiforge.ai.model.message.ToolRequestMessage;
-import com.akibashimogon.akiforge.constant.AppConstant;
 import com.akibashimogon.akiforge.core.builder.VueProjectBuilder;
 import com.akibashimogon.akiforge.core.parser.CodeParserExecutor;
 import com.akibashimogon.akiforge.core.saver.CodeFileSaverExecutor;
 import com.akibashimogon.akiforge.exception.BusinessException;
 import com.akibashimogon.akiforge.exception.ErrorCode;
 import com.akibashimogon.akiforge.model.enums.CodeGenTypeEnum;
-import dev.langchain4j.model.chat.response.ChatResponse;
-import dev.langchain4j.service.TokenStream;
-import dev.langchain4j.service.tool.ToolExecution;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -92,49 +84,14 @@ public class AiCodeGeneratorFacade {
                 yield processCodeStream(codeStream, CodeGenTypeEnum.MULTI_FILE, appId);
             }
             case VUE_PROJECT -> {
-                TokenStream tokenStream = aiCodeGeneratorService.generateVueProjectCodeStream(appId, userMessage);
-                yield processTokenStream(tokenStream, appId);
+                Flux<String> codeStream = aiCodeGeneratorService.generateVueProjectCodeStream(userMessage);
+                yield processCodeStream(codeStream, CodeGenTypeEnum.VUE_PROJECT, appId);
             }
             default -> {
                 String errorMessage = "不支持的生成类型：" + codeGenTypeEnum.getValue();
                 throw new BusinessException(ErrorCode.SYSTEM_ERROR, errorMessage);
             }
         };
-    }
-
-    /**
-     * 将 TokenStream 转换为 Flux<String>，并传递工具调用信息
-     *
-     * @param tokenStream TokenStream 对象
-     * @param appId       应用 ID
-     * @return Flux<String> 流式响应
-     */
-    private Flux<String> processTokenStream(TokenStream tokenStream, Long appId) {
-        return Flux.create(sink -> {
-            tokenStream.onPartialResponse((String partialResponse) -> {
-                        AiResponseMessage aiResponseMessage = new AiResponseMessage(partialResponse);
-                        sink.next(JSONUtil.toJsonStr(aiResponseMessage));
-                    })
-                    .onPartialToolExecutionRequest((index, toolExecutionRequest) -> {
-                        ToolRequestMessage toolRequestMessage = new ToolRequestMessage(toolExecutionRequest);
-                        sink.next(JSONUtil.toJsonStr(toolRequestMessage));
-                    })
-                    .onToolExecuted((ToolExecution toolExecution) -> {
-                        ToolExecutedMessage toolExecutedMessage = new ToolExecutedMessage(toolExecution);
-                        sink.next(JSONUtil.toJsonStr(toolExecutedMessage));
-                    })
-                    .onCompleteResponse((ChatResponse response) -> {
-                        // 执行 Vue 项目构建（同步执行，确保预览时项目已就绪）
-                        String projectPath = AppConstant.CODE_OUTPUT_ROOT_DIR + "/vue_project_" + appId;
-                        vueProjectBuilder.buildProject(projectPath);
-                        sink.complete();
-                    })
-                    .onError((Throwable error) -> {
-                        error.printStackTrace();
-                        sink.error(error);
-                    })
-                    .start();
-        });
     }
 
     /**
@@ -160,8 +117,15 @@ public class AiCodeGeneratorFacade {
                 // 使用执行器保存代码
                 File saveDir = CodeFileSaverExecutor.executeSaver(parsedResult, codeGenType, appId);
                 log.info("保存成功，目录为：{}", saveDir.getAbsolutePath());
+                if (codeGenType == CodeGenTypeEnum.VUE_PROJECT) {
+                    boolean buildSuccess = vueProjectBuilder.buildProject(saveDir.getAbsolutePath());
+                    log.info("Vue 项目构建结果: {}", buildSuccess);
+                }
             } catch (Exception e) {
                 log.error("保存失败: {}", e.getMessage());
+                throw new BusinessException(
+                        ErrorCode.SYSTEM_ERROR,
+                        "代码解析或保存失败: " + e.getMessage());
             }
         });
     }

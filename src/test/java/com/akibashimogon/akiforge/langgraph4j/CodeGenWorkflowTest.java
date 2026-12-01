@@ -1,44 +1,125 @@
 package com.akibashimogon.akiforge.langgraph4j;
 
+import com.akibashimogon.akiforge.constant.AppConstant;
 import com.akibashimogon.akiforge.core.AiCodeGeneratorFacade;
-import com.akibashimogon.akiforge.langgraph4j.node.CodeGeneratorNode;
+import com.akibashimogon.akiforge.core.builder.VueProjectBuilder;
+import com.akibashimogon.akiforge.langgraph4j.ai.CodeQualityCheckService;
+import com.akibashimogon.akiforge.langgraph4j.model.QualityResult;
 import com.akibashimogon.akiforge.langgraph4j.state.WorkflowContext;
 import com.akibashimogon.akiforge.model.enums.CodeGenTypeEnum;
 import com.akibashimogon.akiforge.utils.SpringContextUtil;
 import org.bsc.langgraph4j.CompiledGraph;
 import org.bsc.langgraph4j.NodeOutput;
 import org.bsc.langgraph4j.prebuilt.MessagesState;
-import org.bsc.langgraph4j.prebuilt.MessagesStateGraph;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationContext;
 import reactor.core.publisher.Flux;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 import static org.bsc.langgraph4j.StateGraph.END;
 import static org.bsc.langgraph4j.StateGraph.START;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class CodeGenWorkflowTest {
 
-    private static ApplicationContext testContext;
+    private static final String VALID_HTML = """
+            <!doctype html>
+            <html>
+            <head><title>测试页面</title></head>
+            <body>
+            <main>
+            <h1>工作流测试页面</h1>
+            <p>这是用于验证完整代码生成工作流的本地测试页面，不会调用远程模型。</p>
+            <p>内容超过质量检查要求的最小长度，并包含正确的 HTML、body 开始和闭合标签。</p>
+            <p>周一至周五营业时间为上午九点至下午六点，周末营业时间为上午十点至晚上八点。</p>
+            </main>
+            </body>
+            </html>
+            """;
 
+    private static final AtomicInteger QUALITY_CHECK_CALLS = new AtomicInteger();
+    private static final AtomicInteger FAILURES_BEFORE_PASS = new AtomicInteger();
+    private static final AtomicBoolean ALWAYS_FAIL = new AtomicBoolean();
+    private static final AtomicLong APP_ID_SEQUENCE = new AtomicLong(System.currentTimeMillis() * 1_000L);
+    private static final Set<Path> GENERATED_DIRECTORIES = ConcurrentHashMap.newKeySet();
+
+    private static ApplicationContext testContext;
     private static AiCodeGeneratorFacade aiCodeGeneratorFacade;
+    private static CodeQualityCheckService codeQualityCheckService;
+    private static VueProjectBuilder vueProjectBuilder;
+
+    private Long appId;
 
     @BeforeAll
     static void setUp() {
         testContext = mock(ApplicationContext.class);
         aiCodeGeneratorFacade = mock(AiCodeGeneratorFacade.class);
-        when(aiCodeGeneratorFacade.generateAndSaveCodeStream(
-                anyString(), any(CodeGenTypeEnum.class), eq(1L))).thenReturn(Flux.empty());
+        codeQualityCheckService = mock(CodeQualityCheckService.class);
+        vueProjectBuilder = mock(VueProjectBuilder.class);
+
         when(testContext.getBean(AiCodeGeneratorFacade.class)).thenReturn(aiCodeGeneratorFacade);
+        when(testContext.getBean(CodeQualityCheckService.class)).thenReturn(codeQualityCheckService);
+        when(testContext.getBean(VueProjectBuilder.class)).thenReturn(vueProjectBuilder);
+
+        when(aiCodeGeneratorFacade.generateAndSaveCodeStream(
+                anyString(), any(CodeGenTypeEnum.class), anyLong()))
+                .thenAnswer(invocation -> {
+                    CodeGenTypeEnum type = invocation.getArgument(1);
+                    Long generationAppId = invocation.getArgument(2);
+                    Path generatedDirectory = Path.of(
+                            AppConstant.CODE_OUTPUT_ROOT_DIR,
+                            type.getValue() + "_" + generationAppId);
+                    if (Files.exists(generatedDirectory) && !GENERATED_DIRECTORIES.contains(generatedDirectory)) {
+                        throw new IllegalStateException("测试输出目录已存在: " + generatedDirectory);
+                    }
+                    Files.createDirectories(generatedDirectory);
+                    GENERATED_DIRECTORIES.add(generatedDirectory);
+                    Files.writeString(
+                            generatedDirectory.resolve("index.html"),
+                            VALID_HTML,
+                            StandardCharsets.UTF_8);
+                    return Flux.just("mock-code");
+                });
+
+        when(codeQualityCheckService.checkCodeQuality(anyString()))
+                .thenAnswer(invocation -> {
+                    int callNumber = QUALITY_CHECK_CALLS.incrementAndGet();
+                    boolean valid = !ALWAYS_FAIL.get() && callNumber > FAILURES_BEFORE_PASS.get();
+                    return QualityResult.builder()
+                            .isValid(valid)
+                            .errors(valid ? List.of() : List.of("测试质检失败"))
+                            .suggestions(valid ? List.of() : List.of("请重试"))
+                            .build();
+                });
+        when(vueProjectBuilder.buildProject(anyString())).thenReturn(true);
+
         new SpringContextUtil().setApplicationContext(testContext);
     }
 
@@ -47,72 +128,95 @@ class CodeGenWorkflowTest {
         new SpringContextUtil().setApplicationContext(null);
     }
 
-    @Test
-    void testTechBlogWorkflow() throws Exception {
-        WorkflowContext result = runCodeGeneratorNode(
-                "创建一个技术博客网站，需要展示编程教程和系统架构",
-                CodeGenTypeEnum.HTML);
-        Assertions.assertNotNull(result);
-        System.out.println("生成类型: " + result.getGenerationType());
-        System.out.println("生成的代码目录: " + result.getGeneratedCodeDir());
-        System.out.println("构建结果目录: " + result.getBuildResultDir());
+    @BeforeEach
+    void resetQualityCheck() {
+        QUALITY_CHECK_CALLS.set(0);
+        FAILURES_BEFORE_PASS.set(0);
+        ALWAYS_FAIL.set(false);
+        appId = APP_ID_SEQUENCE.incrementAndGet();
+    }
+
+    @AfterEach
+    void removeGeneratedDirectories() throws IOException {
+        for (Path directory : GENERATED_DIRECTORIES) {
+            if (Files.exists(directory)) {
+                try (Stream<Path> paths = Files.walk(directory)) {
+                    for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                        Files.deleteIfExists(path);
+                    }
+                }
+            }
+        }
+        GENERATED_DIRECTORIES.clear();
     }
 
     @Test
-    void testCorporateWorkflow() throws Exception {
-        WorkflowContext result = runCodeGeneratorNode(
-                "创建企业官网，展示公司形象和业务介绍",
-                CodeGenTypeEnum.HTML);
-        Assertions.assertNotNull(result);
-        System.out.println("生成类型: " + result.getGenerationType());
-        System.out.println("生成的代码目录: " + result.getGeneratedCodeDir());
-        System.out.println("构建结果目录: " + result.getBuildResultDir());
+    void testHtmlQualityPass() throws Exception {
+        WorkflowRun run = runWorkflow(CodeGenTypeEnum.HTML);
+
+        assertEquals(List.of("prompt_enhancer", "router", "code_generator", "code_quality_check"),
+                run.businessNodeNames());
+        assertTrue(run.finalContext().getQualityResult().getIsValid());
     }
 
     @Test
-    void testVueProjectWorkflow() throws Exception {
-        WorkflowContext result = runCodeGeneratorNode(
-                "创建一个Vue前端项目，包含用户管理和数据展示功能",
-                CodeGenTypeEnum.VUE_PROJECT);
-        Assertions.assertNotNull(result);
-        System.out.println("生成类型: " + result.getGenerationType());
-        System.out.println("生成的代码目录: " + result.getGeneratedCodeDir());
-        System.out.println("构建结果目录: " + result.getBuildResultDir());
+    void testQualityFailThenRetryPass() throws Exception {
+        FAILURES_BEFORE_PASS.set(1);
+
+        WorkflowRun run = runWorkflow(CodeGenTypeEnum.HTML);
+
+        assertEquals(2, countNode(run.businessNodeNames(), "code_generator"));
+        assertTrue(run.finalContext().getQualityResult().getIsValid());
+        assertEquals(1, run.finalContext().getRetryCount());
     }
 
     @Test
-    void testSimpleHtmlWorkflow() throws Exception {
-        WorkflowContext result = runCodeGeneratorNode(
-                "创建一个简单的个人主页",
-                CodeGenTypeEnum.HTML);
-        Assertions.assertNotNull(result);
-        System.out.println("生成类型: " + result.getGenerationType());
-        System.out.println("生成的代码目录: " + result.getGeneratedCodeDir());
-        System.out.println("构建结果目录: " + result.getBuildResultDir());
+    void testQualityFailReachesCap() throws Exception {
+        ALWAYS_FAIL.set(true);
+
+        WorkflowRun run = runWorkflow(CodeGenTypeEnum.HTML);
+
+        assertEquals(2, countNode(run.businessNodeNames(), "code_generator"));
+        assertFalse(run.businessNodeNames().contains("project_builder"));
+        assertTrue(run.finalContext().getRetryCount() >= 2);
     }
 
-    private WorkflowContext runCodeGeneratorNode(String prompt, CodeGenTypeEnum generationType) throws Exception {
+    @Test
+    void testVueQualityPassGoesToBuilder() throws Exception {
+        WorkflowRun run = runWorkflow(CodeGenTypeEnum.VUE_PROJECT);
+
+        assertTrue(run.businessNodeNames().contains("project_builder"));
+        assertTrue(run.finalContext().getBuildResultDir().endsWith("dist"));
+        verify(vueProjectBuilder).buildProject(anyString());
+    }
+
+    private WorkflowRun runWorkflow(CodeGenTypeEnum generationType) throws Exception {
         WorkflowContext initialContext = WorkflowContext.builder()
-                .originalPrompt(prompt)
-                .enhancedPrompt(prompt)
+                .originalPrompt("创建一个测试网站")
                 .currentStep("初始化")
-                .appId(1L)
+                .appId(appId)
                 .userId(1L)
                 .generationType(generationType)
                 .build();
-        CompiledGraph<MessagesState<String>> workflow = new MessagesStateGraph<String>()
-                .addNode("code_generator", CodeGeneratorNode.create())
-                .addEdge(START, "code_generator")
-                .addEdge("code_generator", END)
-                .compile();
-        WorkflowContext result = null;
+        CompiledGraph<MessagesState<String>> workflow = new CodeGenWorkflow().createWorkflow();
+        List<String> nodeNames = new ArrayList<>();
+        WorkflowContext finalContext = null;
         for (NodeOutput<MessagesState<String>> step : workflow.stream(
                 Map.of(WorkflowContext.WORKFLOW_CONTEXT_KEY, initialContext))) {
-            WorkflowContext stepContext = WorkflowContext.getContext(step.state());
-            if (stepContext != null) {
-                result = stepContext;
-            }
+            nodeNames.add(step.node());
+            finalContext = WorkflowContext.getContext(step.state());
         }
-        return result;
+        assertNotNull(finalContext);
+        List<String> businessNodeNames = nodeNames.stream()
+                .filter(nodeName -> !nodeName.equals("__START__") && !nodeName.equals("__END__"))
+                .toList();
+        return new WorkflowRun(businessNodeNames, finalContext);
+    }
+
+    private long countNode(List<String> nodeNames, String nodeName) {
+        return nodeNames.stream().filter(nodeName::equals).count();
+    }
+
+    private record WorkflowRun(List<String> businessNodeNames, WorkflowContext finalContext) {
     }
 }
