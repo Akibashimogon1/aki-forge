@@ -6,12 +6,14 @@ import com.akibashimogon.akiforge.exception.BusinessException;
 import com.akibashimogon.akiforge.exception.ErrorCode;
 import com.akibashimogon.akiforge.model.enums.CodeGenTypeEnum;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @Slf4j
+@Component
 public class VueProjectCodeFileSaverTemplate extends CodeFileSaverTemplate<VueProjectCodeResult> {
 
     private static final int MAX_FILE_BYTES = 512 * 1024;

@@ -28,6 +28,7 @@ public class VueProjectBuilder {
             "PATH", "SYSTEMROOT", "SYSTEMDRIVE", "TEMP", "TMP", "HOME", "USERPROFILE", "COMSPEC", "PATHEXT", "WINDIR");
     private static final Set<String> UNIX_ENVIRONMENT_KEYS = Set.of("PATH", "HOME", "LANG");
     private static final int FAILURE_LOG_LIMIT = 2000;
+    private static final int BUILD_OUTCOME_LOG_LIMIT = 4000;
 
     /**
      * 异步构建 Vue 项目
@@ -52,42 +53,59 @@ public class VueProjectBuilder {
      * @return 是否构建成功
      */
     public boolean buildProject(String projectPath) {
+        return buildProjectWithLog(projectPath).success();
+    }
+
+    public BuildOutcome buildProjectWithLog(String projectPath) {
+        StringBuilder buildLog = new StringBuilder();
+        if (projectPath == null || projectPath.isBlank()) {
+            return buildOutcome(false, "项目目录路径不能为空");
+        }
         File projectDir = new File(projectPath);
         if (!projectDir.exists() || !projectDir.isDirectory()) {
             log.error("项目目录不存在：{}", projectPath);
-            return false;
+            return buildOutcome(false, "项目目录不存在：" + projectPath);
         }
         // 检查是否有 package.json 文件
         File packageJsonFile = new File(projectDir, "package.json");
         if (!packageJsonFile.exists()) {
             log.error("项目目录中没有 package.json 文件：{}", projectPath);
-            return false;
+            return buildOutcome(false, "项目目录中没有 package.json 文件：" + projectPath);
         }
         log.info("开始构建 Vue 项目：{}", projectPath);
+        appendLog(buildLog, "开始构建 Vue 项目：" + projectPath);
         // 执行 npm install
-        if (!executeNpmInstall(projectDir)) {
+        CommandOutcome installOutcome = executeNpmInstall(projectDir);
+        appendLog(buildLog, installOutcome.log());
+        if (!installOutcome.success()) {
             log.error("npm install 执行失败：{}", projectPath);
-            return false;
+            appendLog(buildLog, "npm install 执行失败");
+            return buildOutcome(false, buildLog.toString());
         }
         // 执行 npm run build
-        if (!executeNpmBuild(projectDir)) {
+        CommandOutcome buildOutcome = executeNpmBuild(projectDir);
+        appendLog(buildLog, buildOutcome.log());
+        if (!buildOutcome.success()) {
             log.error("npm run build 执行失败：{}", projectPath);
-            return false;
+            appendLog(buildLog, "npm run build 执行失败");
+            return buildOutcome(false, buildLog.toString());
         }
         // 验证 dist 目录是否生成
         File distDir = new File(projectDir, "dist");
         if (!distDir.exists() || !distDir.isDirectory()) {
             log.error("构建完成但 dist 目录未生成：{}", projectPath);
-            return false;
+            appendLog(buildLog, "构建完成但 dist 目录未生成：" + projectPath);
+            return buildOutcome(false, buildLog.toString());
         }
         log.info("Vue 项目构建成功，dist 目录：{}", projectPath);
-        return true;
+        appendLog(buildLog, "Vue 项目构建成功，dist 目录：" + distDir.getAbsolutePath());
+        return buildOutcome(true, buildLog.toString());
     }
 
     /**
      * 执行 npm install 命令
      */
-    private boolean executeNpmInstall(File projectDir) {
+    private CommandOutcome executeNpmInstall(File projectDir) {
         log.info("执行 npm install...");
         String command = String.format("%s install", buildCommand("npm"));
         return executeCommand(projectDir, command, 300); // 5分钟超时
@@ -96,7 +114,7 @@ public class VueProjectBuilder {
     /**
      * 执行 npm run build 命令
      */
-    private boolean executeNpmBuild(File projectDir) {
+    private CommandOutcome executeNpmBuild(File projectDir) {
         log.info("执行 npm run build...");
         String command = String.format("%s run build", buildCommand("npm"));
         return executeCommand(projectDir, command, 180); // 3分钟超时
@@ -132,10 +150,10 @@ public class VueProjectBuilder {
      * @param timeoutSeconds 超时时间（秒）
      * @return 是否执行成功
      */
-    private boolean executeCommand(File workingDir, String command, int timeoutSeconds) {
+    private CommandOutcome executeCommand(File workingDir, String command, int timeoutSeconds) {
         if (!isAllowedCommand(command)) {
             log.warn("拒绝执行非白名单命令: {}", command);
-            return false;
+            return new CommandOutcome(false, "拒绝执行非白名单命令: " + command);
         }
 
         Process process = null;
@@ -174,17 +192,20 @@ public class VueProjectBuilder {
                 log.error("命令执行超时（{}秒），强制终止进程", timeoutSeconds);
                 terminateProcessTree(process);
                 outputReader.join();
-                log.error("命令输出末尾: {}", getLogTail(output));
-                return false;
+                String outputLog = output.toString(StandardCharsets.UTF_8);
+                log.error("命令输出末尾: {}", getLogTail(outputLog, FAILURE_LOG_LIMIT));
+                return new CommandOutcome(false, outputLog);
             }
             outputReader.join();
             int exitCode = process.exitValue();
+            String outputLog = output.toString(StandardCharsets.UTF_8);
             if (exitCode == 0) {
                 log.info("命令执行成功: {}", command);
-                return true;
+                return new CommandOutcome(true, outputLog);
             } else {
-                log.error("命令执行失败，退出码: {}，输出末尾: {}", exitCode, getLogTail(output));
-                return false;
+                log.error("命令执行失败，退出码: {}，输出末尾: {}",
+                        exitCode, getLogTail(outputLog, FAILURE_LOG_LIMIT));
+                return new CommandOutcome(false, outputLog);
             }
         } catch (InterruptedException e) {
             if (process != null && process.isAlive()) {
@@ -192,13 +213,13 @@ public class VueProjectBuilder {
             }
             Thread.currentThread().interrupt();
             log.error("等待命令执行被中断: {}", command, e);
-            return false;
+            return new CommandOutcome(false, e.getMessage());
         } catch (IOException | RuntimeException e) {
             if (process != null && process.isAlive()) {
                 terminateProcessTree(process);
             }
             log.error("执行命令失败: {}, 错误信息: {}", command, e.getMessage(), e);
-            return false;
+            return new CommandOutcome(false, e.getMessage());
         }
     }
 
@@ -247,9 +268,30 @@ public class VueProjectBuilder {
         process.destroyForcibly();
     }
 
-    private static String getLogTail(ByteArrayOutputStream output) {
-        String buildLog = output.toString(StandardCharsets.UTF_8);
-        return buildLog.substring(Math.max(0, buildLog.length() - FAILURE_LOG_LIMIT));
+    private static BuildOutcome buildOutcome(boolean success, String buildLog) {
+        return new BuildOutcome(success, getLogTail(buildLog, BUILD_OUTCOME_LOG_LIMIT));
+    }
+
+    private static void appendLog(StringBuilder buildLog, String message) {
+        if (message != null && !message.isBlank()) {
+            if (!buildLog.isEmpty()) {
+                buildLog.append(System.lineSeparator());
+            }
+            buildLog.append(message);
+        }
+    }
+
+    private static String getLogTail(String buildLog, int maxLength) {
+        if (buildLog == null) {
+            return "";
+        }
+        return buildLog.substring(Math.max(0, buildLog.length() - maxLength));
+    }
+
+    public static record BuildOutcome(boolean success, String log) {
+    }
+
+    private record CommandOutcome(boolean success, String log) {
     }
 
 }

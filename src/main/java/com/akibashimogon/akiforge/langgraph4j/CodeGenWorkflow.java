@@ -42,6 +42,7 @@ public class CodeGenWorkflow {
                     .addNode("code_generator", CodeGeneratorNode.create())
                     .addNode("code_quality_check", CodeQualityCheckNode.create())
                     .addNode("project_builder", ProjectBuilderNode.create())
+                    .addNode("self_healer", SelfHealerNode.create())
 
                     // 添加边
                     .addEdge(START, "prompt_enhancer")
@@ -56,7 +57,13 @@ public class CodeGenWorkflow {
                                     "skip_build", END,            // 质检通过但跳过构建
                                     "fail", "code_generator"      // 质检失败，重新生成
                             ))
-                    .addEdge("project_builder", END)
+                    .addConditionalEdges("project_builder",
+                            edge_async(this::routeAfterBuild),
+                            Map.of(
+                                    "done", END,
+                                    "heal", "self_healer"
+                            ))
+                    .addEdge("self_healer", "project_builder")
 
                     // 编译工作流
                     .compile();
@@ -294,5 +301,16 @@ public class CodeGenWorkflow {
         }
         // VUE_PROJECT 需要构建
         return "build";
+    }
+
+    private String routeAfterBuild(MessagesState<String> state) {
+        WorkflowContext context = WorkflowContext.getContext(state);
+        if (!context.isBuildFailed()) {
+            return "done";
+        }
+        if (context.getHealCount() < 1) {
+            return "heal";
+        }
+        throw new BusinessException(ErrorCode.OPERATION_ERROR, "构建失败且自动修复未解决");
     }
 }

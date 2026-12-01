@@ -120,7 +120,8 @@ class CodeGenWorkflowTest {
                             .suggestions(valid ? List.of() : List.of("请重试"))
                             .build();
                 });
-        when(vueProjectBuilder.buildProject(anyString())).thenReturn(true);
+        when(vueProjectBuilder.buildProjectWithLog(anyString()))
+                .thenReturn(new VueProjectBuilder.BuildOutcome(true, "mock build log"));
 
         new SpringContextUtil().setApplicationContext(testContext);
     }
@@ -223,7 +224,7 @@ class CodeGenWorkflowTest {
 
         assertTrue(run.businessNodeNames().contains("project_builder"));
         assertTrue(run.finalContext().getBuildResultDir().endsWith("dist"));
-        verify(vueProjectBuilder).buildProject(anyString());
+        verify(vueProjectBuilder).buildProjectWithLog(anyString());
     }
 
     private WorkflowRun runWorkflow(CodeGenTypeEnum generationType) throws Exception {

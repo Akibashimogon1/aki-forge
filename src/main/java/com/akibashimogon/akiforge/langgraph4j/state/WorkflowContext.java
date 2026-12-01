@@ -64,6 +64,12 @@ public class WorkflowContext implements Serializable {
      */
     private String buildResultDir;
 
+    private boolean buildFailed;
+
+    private String buildErrorLog;
+
+    private int healCount;
+
     /**
      * 质量检查结果
      */

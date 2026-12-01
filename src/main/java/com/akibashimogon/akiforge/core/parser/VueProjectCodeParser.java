@@ -3,12 +3,14 @@ package com.akibashimogon.akiforge.core.parser;
 import com.akibashimogon.akiforge.ai.model.VueProjectCodeResult;
 import com.akibashimogon.akiforge.exception.BusinessException;
 import com.akibashimogon.akiforge.exception.ErrorCode;
+import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+@Component
 public class VueProjectCodeParser implements CodeParser<VueProjectCodeResult> {
 
     private static final Pattern FILE_BLOCK_PATTERN =
