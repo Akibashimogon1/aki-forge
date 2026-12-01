@@ -123,6 +123,21 @@ public class AiCodeGeneratorServiceFactory {
     }
 
     /**
+     * 自愈专用 AI 服务：不带输入护轨、不带对话记忆。
+     * <p>
+     * 自愈 prompt 由系统拼装（当前源码 + 构建错误日志），必然超过 PromptSafetyInputGuardrail
+     * 的 1000 字上限，也不来自用户输入，因此不应该经过用户输入护轨。
+     */
+    @Bean("selfHealerCodeGeneratorService")
+    public AiCodeGeneratorService selfHealerCodeGeneratorService() {
+        StreamingChatModel streamingChatModel = SpringContextUtil.getBean("streamingChatModelPrototype", StreamingChatModel.class);
+        return AiServices.builder(AiCodeGeneratorService.class)
+                .chatModel(chatModel)
+                .streamingChatModel(streamingChatModel)
+                .build();
+    }
+
+    /**
      * 创建 AI 代码生成器服务
      *
      * @return

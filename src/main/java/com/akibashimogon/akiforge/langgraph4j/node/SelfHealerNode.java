@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.time.Duration;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -39,7 +40,10 @@ public class SelfHealerNode {
             context.setCurrentStep("自动修复");
 
             try {
-                AiCodeGeneratorService generator = SpringContextUtil.getBean(AiCodeGeneratorService.class);
+                // 自愈 prompt 由系统拼装（源码 + 构建错误日志），必然超过输入护轨的 1000 字上限，
+                // 也不是用户输入，所以使用不带护轨的专用服务，避免被 PromptSafetyInputGuardrail 拦下。
+                AiCodeGeneratorService generator = SpringContextUtil.getBean(
+                        "selfHealerCodeGeneratorService", AiCodeGeneratorService.class);
                 VueProjectCodeParser parser = SpringContextUtil.getBean(VueProjectCodeParser.class);
                 VueProjectCodeFileSaverTemplate saver =
                         SpringContextUtil.getBean(VueProjectCodeFileSaverTemplate.class);
@@ -130,12 +134,26 @@ public class SelfHealerNode {
         return value.substring(Math.max(0, value.length() - maxLength));
     }
 
+    /**
+     * 只允许写回“已经提供给模型”的文件，避免模型凭空新增或改写未读到的文件。
+     * <p>
+     * 早期实现是只要出现越界文件就整批拒绝，结果模型顺手多写一个无关文件（例如未被读取的
+     * src/views/LoginView.vue）就会让整次自愈失败。这里改为丢弃越界文件、保留合法修复，
+     * 只有合法文件为空时才判定自愈失败。
+     */
     private static void validateRepairFiles(VueProjectCodeResult result, Set<String> sourcePaths) {
+        List<VueProjectCodeResult.VueProjectFile> allowedFiles = new ArrayList<>();
         for (VueProjectCodeResult.VueProjectFile file : result.getFiles()) {
-            if (!sourcePaths.contains(file.getPath())) {
-                throw new IllegalArgumentException("修复输出包含未提供的文件: " + file.getPath());
+            if (sourcePaths.contains(file.getPath())) {
+                allowedFiles.add(file);
+            } else {
+                log.warn("自愈输出包含未提供或未读取的文件，已忽略: {}", file.getPath());
             }
         }
+        if (allowedFiles.isEmpty()) {
+            throw new IllegalArgumentException("修复输出没有任何可写入的文件");
+        }
+        result.setFiles(allowedFiles);
     }
 
     private record SourceBundle(String content, Set<String> paths) {

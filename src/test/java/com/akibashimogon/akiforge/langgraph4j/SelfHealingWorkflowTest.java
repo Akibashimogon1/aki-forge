@@ -91,7 +91,8 @@ class SelfHealingWorkflowTest {
         vueProjectCodeFileSaver = mock(VueProjectCodeFileSaverTemplate.class);
 
         when(testContext.getBean(AiCodeGeneratorFacade.class)).thenReturn(codeGeneratorFacade);
-        when(testContext.getBean(AiCodeGeneratorService.class)).thenReturn(aiCodeGeneratorService);
+        when(testContext.getBean("selfHealerCodeGeneratorService", AiCodeGeneratorService.class))
+                .thenReturn(aiCodeGeneratorService);
         when(testContext.getBean(CodeQualityCheckService.class)).thenReturn(codeQualityCheckService);
         when(testContext.getBean(VueProjectBuilder.class)).thenReturn(vueProjectBuilder);
         when(testContext.getBean(VueProjectCodeParser.class)).thenReturn(vueProjectCodeParser);
