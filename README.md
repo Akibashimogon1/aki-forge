@@ -58,7 +58,7 @@ START
 | 存储 | MySQL 8（MyBatis-Flex）、Redis |
 | 通信 | SSE 流式推送、虚拟线程执行工作流 |
 | 前端 | Vue 3、TypeScript、Vite、Ant Design Vue、Pinia |
-| 工程 | Maven Wrapper、JUnit 5 + Mockito、规则化质量检查与评测脚本 |
+| 工程 | Maven Wrapper、JUnit 5 + Mockito、GitHub Actions（JDK 25 + MySQL/Redis 容器）、规则化质量检查与评测脚本 |
 
 ---
 
