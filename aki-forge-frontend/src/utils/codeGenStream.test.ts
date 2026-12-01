@@ -3,6 +3,7 @@ import {
   cancelCodeGenTask,
   connectCodeGenTaskStream,
   fetchActiveCodeGenTask,
+  fetchCodeGenTasks,
   forgetPendingTask,
   readPendingTask,
   rememberPendingTask,
@@ -195,5 +196,35 @@ describe('codeGenStream 任务链路', () => {
     await expect(cancelCodeGenTask('http://localhost:8123/api', '9001')).rejects.toThrow(
       '任务已结束，无需取消',
     )
+  })
+
+  it('任务列表接口把长整型 id 统一成字符串', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        code: 0,
+        data: [
+          { id: '21', status: 'running', prompt: '改页脚', createTime: '2026-12-01 22:00:00' },
+          { id: 20, status: 'succeeded', prompt: null },
+        ],
+      }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const list = await fetchCodeGenTasks('http://localhost:8123/api', '485320582600421376', 20)
+    const [url] = fetchMock.mock.calls[0] as [string]
+    expect(url).toBe(
+      'http://localhost:8123/api/app/gen/tasks?appId=485320582600421376&limit=20',
+    )
+    expect(list.map((item) => item.id)).toEqual(['21', '20'])
+    expect(list[0].prompt).toBe('改页脚')
+
+    vi.mocked(fetchMock).mockResolvedValue({
+      ok: true,
+      json: async () => ({ code: 40100, data: null, message: '无权限访问该应用' }),
+    })
+    await expect(
+      fetchCodeGenTasks('http://localhost:8123/api', '485320582600421376'),
+    ).rejects.toThrow('无权限访问该应用')
   })
 })

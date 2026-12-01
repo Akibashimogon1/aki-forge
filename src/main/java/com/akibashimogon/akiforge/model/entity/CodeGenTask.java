@@ -57,6 +57,11 @@ public class CodeGenTask implements Serializable {
     private String stage;
 
     /**
+     * 用户指令摘要（截断到 500 字），任务列表里用来区分每轮改了什么
+     */
+    private String prompt;
+
+    /**
      * 进度百分比
      */
     private Integer progress;

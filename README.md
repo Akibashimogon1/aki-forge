@@ -147,7 +147,7 @@ POST /api/eval/run
 - 自愈已覆盖"构建失败 → 读错误日志 → 定点重写 → 二次构建"（见 `docs/eval/self-heal-verification.md`），未覆盖语义错误与交互错误；且只允许写回已提供给模型的最多 6 个源码文件。
 - 评测的"通过"仍是静态要素核对，交互行为没有真实点击验证。
 - 前端工作台（`/workbench/:appId`）已落地三栏暗色布局与流式生成，已在真实浏览器完成长连接点验（`docs/eval/workbench-verification.md`）。生成链路已任务化：提交拿到 taskId，事件流按 taskId 订阅并按事件序号续传（`docs/eval/task-verification.md`）。第二轮起走增量模式：注入已有源码、只写变更文件、构建成功后清理未被引用文件（`docs/eval/incremental-verification.md`）；增量效果依赖模型遵守"只输出变更文件"的约束，没有做 diff 级强校验。
-- 代码生成在虚拟线程中执行，前端工作台改走「提交任务 → 按 taskId 订阅事件流」：`POST /app/gen/submit` 立即返回 taskId，`GET /app/gen/stream` 带 `afterSeq` 回放缓冲区并续上实时推送，断线重连不丢代码块；`taskId` 落在 `localStorage`，刷新页面后会用 `GET /app/gen/active` 探测未完成任务并自动接回。事件同时写进 Redis List（`akiforge:codegen:events:<taskId>`，4000 条上限、终态后 30 分钟过期），进程重启后订阅会回落到 Redis 把整段事件重新推一遍，实测重启后仍能回放 3937 条事件、拿到完整的 `<FILE>` 块；`POST /app/gen/cancel` 通过取消信号掐断上游模型流，实测取消到落库 0.57 秒（细节见 `docs/eval/task-verification.md`）。一次 Vue 工程全量生成约 41 秒，增量修改约 17–24 秒。
+- 代码生成在虚拟线程中执行，前端工作台改走「提交任务 → 按 taskId 订阅事件流」：`POST /app/gen/submit` 立即返回 taskId，`GET /app/gen/stream` 带 `afterSeq` 回放缓冲区并续上实时推送，断线重连不丢代码块；`taskId` 落在 `localStorage`，刷新页面后会用 `GET /app/gen/active` 探测未完成任务并自动接回。事件同时写进 Redis List（`akiforge:codegen:events:<taskId>`，4000 条上限、终态后 30 分钟过期），进程重启后订阅会回落到 Redis 把整段事件重新推一遍，实测重启后仍能回放 3937 条事件、拿到完整的 `<FILE>` 块；`POST /app/gen/cancel` 通过取消信号掐断上游模型流，实测取消到落库 0.57 秒；工作台右栏有"任务记录"面板（`GET /app/gen/tasks`），按应用列出最近 20 条任务的状态与指令摘要，未结束的可以直接取消（细节见 `docs/eval/task-verification.md`）。一次 Vue 工程全量生成约 41 秒，增量修改约 17–24 秒。
 
 ---
 

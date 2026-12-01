@@ -21,6 +21,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -82,6 +83,7 @@ public class CodeGenTaskServiceImpl extends ServiceImpl<CodeGenTaskMapper, CodeG
                 .userId(loginUser.getId())
                 .status(CodeGenTaskStatusEnum.QUEUED.getValue())
                 .stage("排队中")
+                .prompt(buildPromptSummary(message))
                 .progress(0)
                 .lastSeq(0L)
                 .build();
@@ -207,6 +209,29 @@ public class CodeGenTaskServiceImpl extends ServiceImpl<CodeGenTaskMapper, CodeG
         if (canceledTasks.contains(taskId)) {
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "任务已取消");
         }
+    }
+
+    @Override
+    public List<CodeGenTask> listTasks(Long appId, User loginUser, Integer limit) {
+        ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用 id 错误");
+        ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR);
+        int size = limit == null ? 20 : Math.min(Math.max(limit, 1), 50);
+        return this.list(QueryWrapper.create()
+                .eq("appId", appId)
+                .eq("userId", loginUser.getId())
+                .orderBy("id", false)
+                .limit(size));
+    }
+
+    /**
+     * 任务列表里展示的指令摘要：压成一行并截断，避免超长指令把列表撑变形
+     */
+    private String buildPromptSummary(String message) {
+        String singleLine = StrUtil.replace(StrUtil.trim(message), "\n", " ");
+        if (singleLine.length() <= 480) {
+            return singleLine;
+        }
+        return StrUtil.subPre(singleLine, 480) + "…";
     }
 
     /**

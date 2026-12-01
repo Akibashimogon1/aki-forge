@@ -163,6 +163,17 @@ public class AppController {
     }
 
     /**
+     * 该应用下的最近任务列表，工作台右侧按状态展示，可直接取消未结束的任务
+     */
+    @GetMapping("/gen/tasks")
+    public BaseResponse<List<CodeGenTask>> listGenTasks(@RequestParam Long appId,
+                                                        @RequestParam(required = false) Integer limit,
+                                                        HttpServletRequest request) {
+        User loginUser = userService.getLoginUser(request);
+        return ResultUtils.success(codeGenTaskService.listTasks(appId, loginUser, limit));
+    }
+
+    /**
      * 取消生成任务
      */
     @PostMapping("/gen/cancel")

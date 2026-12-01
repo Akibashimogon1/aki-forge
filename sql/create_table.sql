@@ -73,6 +73,7 @@ create table if not exists code_gen_task
     userId       bigint                             not null comment '用户 id',
     status       varchar(20)  default 'queued'     not null comment 'queued/running/succeeded/failed/canceled',
     stage        varchar(50)  default null         null comment '当前阶段描述',
+    prompt       varchar(500) default null         null comment '用户指令摘要，任务列表里展示',
     progress     int          default 0            not null comment '进度百分比',
     errorMessage varchar(2000) default null        null comment '失败原因',
     lastSeq      bigint       default 0            not null comment '已发布的最大事件序号',

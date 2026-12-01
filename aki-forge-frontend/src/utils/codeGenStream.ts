@@ -260,6 +260,17 @@ export interface ActiveCodeGenTask {
   progress?: number
 }
 
+export interface CodeGenTaskItem {
+  id: string
+  status: string
+  stage?: string
+  prompt?: string
+  progress?: number
+  errorMessage?: string
+  createTime?: string
+  updateTime?: string
+}
+
 const PENDING_TASK_PREFIX = 'akiforge:codegen:pending:'
 
 function pendingTaskKey(appId: string | number) {
@@ -316,4 +327,26 @@ export async function fetchActiveCodeGenTask(
     stage: body.data.stage,
     progress: body.data.progress,
   }
+}
+
+/**
+ * 该应用下的最近任务，工作台右侧按状态展示
+ */
+export async function fetchCodeGenTasks(
+  baseUrl: string,
+  appId: number | string,
+  limit = 20,
+): Promise<CodeGenTaskItem[]> {
+  const url = `${normalizeBaseUrl(baseUrl)}/app/gen/tasks?appId=${encodeURIComponent(
+    String(appId),
+  )}&limit=${limit}`
+  const response = await fetch(url, { credentials: 'include' })
+  const body = (await response.json()) as BaseResponse<CodeGenTaskItem[] | null>
+  if (!response.ok || body.code !== 0) {
+    throw new Error(body.message || '任务列表加载失败')
+  }
+  return (body.data || []).map((item) => ({
+    ...item,
+    id: String(item.id),
+  }))
 }

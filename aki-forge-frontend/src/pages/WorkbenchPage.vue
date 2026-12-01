@@ -9,10 +9,12 @@ import {
   cancelCodeGenTask,
   connectCodeGenTaskStream,
   fetchActiveCodeGenTask,
+  fetchCodeGenTasks,
   forgetPendingTask,
   readPendingTask,
   rememberPendingTask,
   submitCodeGenTask,
+  type CodeGenTaskItem,
 } from '@/utils/codeGenStream'
 
 interface WorkbenchMessage {
@@ -42,6 +44,9 @@ const isGenerating = ref(false)
 const aiStage = ref('')
 const activeTaskId = ref('')
 const pendingCancel = ref(false)
+const tasks = ref<CodeGenTaskItem[]>([])
+const tasksLoading = ref(false)
+const tasksError = ref('')
 const previewVersion = ref(0)
 const historyList = ref<HTMLElement>()
 let activeStream: (() => void) | undefined
@@ -67,7 +72,8 @@ async function loadApplications() {
   try {
     const response = await listMyAppVoByPage({
       pageNum: 1,
-      pageSize: 100,
+      // 后端限制单页最多 20 条，这里跟着来，避免请求直接被拒
+      pageSize: 20,
       sortField: 'createTime',
       sortOrder: 'desc',
     })
@@ -208,6 +214,7 @@ async function sendMessage() {
       return
     }
     startTaskStream(taskId, aiMessage, requestId)
+    void loadTasks(appId.value)
   } catch (error) {
     aiMessage.content = `生成失败：${error instanceof Error ? error.message : '请检查连接后重试。'}`
     aiMessage.status = 'error'
@@ -242,6 +249,7 @@ function startTaskStream(taskId: string, aiMessage: WorkbenchMessage, requestId:
     activeTaskId.value = ''
     pendingCancel.value = false
     forgetPendingTask(appId.value)
+    void loadTasks(appId.value)
   }
 
   activeStream = connectCodeGenTaskStream(API_BASE_URL, taskId, 0, {
@@ -335,6 +343,62 @@ function formatTime(value?: string) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
 }
 
+const ACTIVE_TASK_STATUS = ['queued', 'running']
+
+function isActiveTask(status: string) {
+  return ACTIVE_TASK_STATUS.includes(status)
+}
+
+function taskStatusLabel(status: string) {
+  switch (status) {
+    case 'queued':
+      return '排队中'
+    case 'running':
+      return '生成中'
+    case 'succeeded':
+      return '已完成'
+    case 'failed':
+      return '失败'
+    case 'canceled':
+      return '已取消'
+    default:
+      return status
+  }
+}
+
+/**
+ * 拉该应用的最近任务，右侧面板按状态展示
+ */
+async function loadTasks(appIdValue: string) {
+  if (!isValidAppId(appIdValue)) {
+    return
+  }
+  tasksLoading.value = true
+  tasksError.value = ''
+  try {
+    tasks.value = await fetchCodeGenTasks(API_BASE_URL, appIdValue, 20)
+  } catch (error) {
+    tasksError.value = error instanceof Error ? error.message : '任务列表加载失败'
+  } finally {
+    tasksLoading.value = false
+  }
+}
+
+/**
+ * 从任务列表里取消某一条：正在看的那条走前端收口语义，其余只刷新列表
+ */
+async function cancelTaskFromList(taskId: string) {
+  try {
+    await cancelCodeGenTask(API_BASE_URL, taskId)
+    if (taskId === activeTaskId.value) {
+      aiStage.value = '正在取消'
+    }
+    await loadTasks(appId.value)
+  } catch (error) {
+    tasksError.value = error instanceof Error ? error.message : '取消失败'
+  }
+}
+
 watch(
   appId,
   (id) => {
@@ -358,6 +422,7 @@ watch(
     }
     void loadCurrentApp(id, requestId)
     void loadHistory(id, requestId)
+    void loadTasks(id)
     void resumePendingGeneration(id, requestId)
   },
   { immediate: true },
@@ -470,17 +535,50 @@ onMounted(() => {
     </template>
 
     <template #preview>
-      <div v-if="previewUrl" class="preview-frame-wrap">
-        <iframe
-          :key="previewVersion"
-          :src="previewUrl"
-          :title="`${appName} 预览`"
-          class="preview-frame"
-        />
-      </div>
-      <div v-else class="preview-placeholder">
-        <strong>{{ appError ? '无法加载应用信息' : '应用尚未部署' }}</strong>
-        <p>{{ appError || '部署后，页面预览会显示在这里。' }}</p>
+      <div class="preview-stack">
+        <div class="preview-stage">
+          <div v-if="previewUrl" class="preview-frame-wrap">
+            <iframe
+              :key="previewVersion"
+              :src="previewUrl"
+              :title="`${appName} 预览`"
+              class="preview-frame"
+            />
+          </div>
+          <div v-else class="preview-placeholder">
+            <strong>{{ appError ? '无法加载应用信息' : '应用尚未部署' }}</strong>
+            <p>{{ appError || '部署后，页面预览会显示在这里。' }}</p>
+          </div>
+        </div>
+
+        <section class="task-panel">
+          <header class="task-panel-head">
+            <span class="panel-title">任务记录</span>
+            <button class="task-refresh" type="button" :disabled="tasksLoading" @click="loadTasks(appId)">
+              {{ tasksLoading ? '刷新中…' : '刷新' }}
+            </button>
+          </header>
+          <p v-if="tasksError" class="panel-status panel-error">{{ tasksError }}</p>
+          <p v-else-if="tasksLoading && tasks.length === 0" class="panel-status">正在加载任务…</p>
+          <p v-else-if="tasks.length === 0" class="panel-status">还没有生成任务</p>
+          <ul v-else class="task-list">
+            <li v-for="task in tasks" :key="task.id" class="task-item" :class="`task-status-${task.status}`">
+              <div class="task-item-head">
+                <span class="task-badge">{{ taskStatusLabel(task.status) }}</span>
+                <time class="task-time">{{ formatTime(task.createTime) }}</time>
+                <button
+                  v-if="isActiveTask(task.status)"
+                  class="task-cancel"
+                  type="button"
+                  @click="cancelTaskFromList(task.id)"
+                >
+                  取消
+                </button>
+              </div>
+              <p class="task-prompt">{{ task.prompt || '（历史任务，未记录指令）' }}</p>
+            </li>
+          </ul>
+        </section>
       </div>
     </template>
   </WorkbenchLayout>
@@ -760,6 +858,126 @@ onMounted(() => {
   font: inherit;
   font-size: 12px;
   cursor: pointer;
+}
+
+.preview-stack {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.preview-stage {
+  flex: 1;
+  min-height: 0;
+}
+
+.task-panel {
+  display: flex;
+  flex-direction: column;
+  height: 214px;
+  min-height: 214px;
+  border-top: 1px solid var(--border, #23262d);
+  background: var(--panel, #14161b);
+}
+
+.task-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 6px;
+}
+
+.task-refresh {
+  border: 1px solid var(--border, #2a2d35);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 3px 8px;
+}
+
+.task-refresh:hover {
+  color: var(--text);
+}
+
+.task-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 10px 10px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.task-item {
+  padding: 7px 8px;
+  margin-bottom: 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.task-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: #9aa3b2;
+  background: rgba(154, 163, 178, 0.14);
+}
+
+.task-status-running .task-badge,
+.task-status-queued .task-badge {
+  color: #e5c07b;
+  background: rgba(229, 192, 123, 0.14);
+}
+
+.task-status-succeeded .task-badge {
+  color: #8ec07c;
+  background: rgba(142, 192, 124, 0.14);
+}
+
+.task-status-failed .task-badge {
+  color: #e06c75;
+  background: rgba(224, 108, 117, 0.14);
+}
+
+.task-time {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.task-cancel {
+  margin-left: auto;
+  border: 1px solid #7a4a4a;
+  border-radius: 5px;
+  background: transparent;
+  color: #e08f8f;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px 8px;
+}
+
+.task-cancel:hover {
+  background: rgba(224, 108, 117, 0.12);
+}
+
+.task-prompt {
+  margin: 4px 0 0;
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .preview-frame-wrap {

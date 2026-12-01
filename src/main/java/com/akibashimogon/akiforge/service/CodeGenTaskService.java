@@ -44,4 +44,14 @@ public interface CodeGenTaskService extends IService<CodeGenTask> {
      * @param loginUser 当前登录用户
      */
     void cancel(Long taskId, User loginUser);
+
+    /**
+     * 查询某应用下该用户的最近任务，按 id 倒序
+     *
+     * @param appId     应用 id
+     * @param loginUser 当前登录用户
+     * @param limit     返回条数上限，默认 20、最大 50
+     * @return 任务列表
+     */
+    java.util.List<CodeGenTask> listTasks(Long appId, User loginUser, Integer limit);
 }
