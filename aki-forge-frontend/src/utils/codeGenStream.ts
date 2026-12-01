@@ -233,3 +233,69 @@ export function connectCodeGenTaskStream(
   open()
   return stop
 }
+
+/** 后端仍在排队或生成中的任务 */
+export interface ActiveCodeGenTask {
+  taskId: string
+  status: string
+  stage?: string
+  progress?: number
+}
+
+const PENDING_TASK_PREFIX = 'akiforge:codegen:pending:'
+
+function pendingTaskKey(appId: string | number) {
+  return `${PENDING_TASK_PREFIX}${String(appId)}`
+}
+
+/** 记住当前应用正在跑的任务，刷新页面后靠它接回来 */
+export function rememberPendingTask(appId: string | number, taskId: string | number) {
+  try {
+    localStorage.setItem(pendingTaskKey(appId), String(taskId))
+  } catch {
+    // 隐私模式下写入失败时不影响主流程
+  }
+}
+
+export function forgetPendingTask(appId: string | number) {
+  try {
+    localStorage.removeItem(pendingTaskKey(appId))
+  } catch {
+    // 忽略存储失败
+  }
+}
+
+export function readPendingTask(appId: string | number): string | undefined {
+  try {
+    return localStorage.getItem(pendingTaskKey(appId)) ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * 查询该应用下是否有未结束的任务。
+ * 后端只返回 queued / running，任务结过之后这里就是 null。
+ */
+export async function fetchActiveCodeGenTask(
+  baseUrl: string,
+  appId: number | string,
+): Promise<ActiveCodeGenTask | null> {
+  const url = `${normalizeBaseUrl(baseUrl)}/app/gen/active?appId=${encodeURIComponent(String(appId))}`
+  const response = await fetch(url, { credentials: 'include' })
+  if (!response.ok) {
+    return null
+  }
+  const body = (await response.json()) as BaseResponse<
+    { id?: string | number; status?: string; stage?: string; progress?: number } | null
+  >
+  if (body.code !== 0 || !body.data || body.data.id === undefined || body.data.id === null) {
+    return null
+  }
+  return {
+    taskId: String(body.data.id),
+    status: body.data.status || 'queued',
+    stage: body.data.stage,
+    progress: body.data.progress,
+  }
+}

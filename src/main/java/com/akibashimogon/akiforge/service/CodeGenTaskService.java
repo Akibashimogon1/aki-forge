@@ -27,4 +27,13 @@ public interface CodeGenTaskService extends IService<CodeGenTask> {
      * @return 任务
      */
     CodeGenTask getTask(Long taskId, User loginUser);
+
+    /**
+     * 查询某应用下该用户仍未结束（排队中 / 生成中）的任务，用于刷新页面后接着订阅
+     *
+     * @param appId     应用 id
+     * @param loginUser 当前登录用户
+     * @return 未完成任务，没有则返回 null
+     */
+    CodeGenTask getActiveTask(Long appId, User loginUser);
 }

@@ -109,6 +109,18 @@
 
 尝试在浏览器里用 `context.setOffline(true)` 制造断线时，Chrome 只拦截新请求，已建立的 SSE 连接不断，页面全程只有一条 `afterSeq=0` 的订阅请求，因此断线续传没能在浏览器层复现 —— 这条能力目前由 curl 实测（上面第 3 轮）和前端单测共同覆盖。
 
+### 刷新恢复（taskId 持久化）
+
+提交成功后把 `taskId` 写进 `localStorage`（键 `akiforge:codegen:pending:<appId>`），终态、失败、切应用时清掉；重新进入页面时先调 `GET /api/app/gen/active?appId=` 看后端是否还有 `queued` / `running` 的任务，有就建一条 loading 消息接着订阅，订阅从 `afterSeq=0` 回放，界面能补齐整段代码。
+
+实测（Playwright 驱动真实 Chrome）：
+
+- 提交后 3 秒执行 `page.reload()`，刷新前 `localStorage` 里是 `taskId=7`；
+- 刷新后不用点任何东西，状态栏直接出现 `生成代码中`，AI 消息从 0 涨到 5912 字符，`</FILE>` 闭合完整；
+- 生成结束后 `localStorage` 里的 key 变成 `null`，不会残留；
+- 产物 `src/App.vue` 里落地了 `数据由 AkiForge 生成`，任务表 `id=7` 为 `succeeded`，`lastSeq=2047`；
+- 截图：`docs/eval/assets/task-ui-refresh.png`。
+
 ## 限制
 
 1. **事件粒度**：一个 chunk 对应模型的一个流片段，单文件改动能到 2000+ 条事件，前端每条一次 DOM 拼接。链路是通的，但可以做按时间窗合并（比如 16ms 一批），减少推送次数。
@@ -117,5 +129,4 @@
 4. **没有取消**：关闭页面任务继续跑完，没有 `POST /gen/cancel`。
 5. **排队只显示文案**：`queued` 时没有"前面还有几个任务"的位置信息。
 6. **两套链路并存**：`AppChatPage`（`/app/chat/:id`）仍在用旧接口 `GET /app/chat/gen/code`，工作台已切新链路，旧接口暂未下线。
-7. **刷新即丢 taskId**：`taskId` 只存在页面内存里，刷新或关页后没办法接着订阅正在跑的任务，要么重新提交，要么等它自己跑完。要支持跨刷新续传，得把 `taskId` 落到 localStorage 并在进入页面时探测未完成任务。
-8. **断线续传只在单页面内生效**：页面级的网络抖动能接回来，跨页面、跨设备不行。
+7. **多标签页只认一条**：`localStorage` 里同一个应用只存一个 `taskId`，同时开两个标签页重复提交会互相覆盖，先提的那条虽然后端还在跑、并发也被信号量挡住，但前端刷新后只能接回最后一次；要做多任务并存得换成任务列表 + 后端按状态查询。

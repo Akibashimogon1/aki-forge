@@ -5,7 +5,14 @@ import { getAppVoById, listMyAppVoByPage } from '@/api/appController'
 import { listAppChatHistory } from '@/api/chatHistoryController'
 import { API_BASE_URL } from '@/config/env'
 import WorkbenchLayout from '@/layouts/WorkbenchLayout.vue'
-import { connectCodeGenTaskStream, submitCodeGenTask } from '@/utils/codeGenStream'
+import {
+  connectCodeGenTaskStream,
+  fetchActiveCodeGenTask,
+  forgetPendingTask,
+  readPendingTask,
+  rememberPendingTask,
+  submitCodeGenTask,
+} from '@/utils/codeGenStream'
 
 interface WorkbenchMessage {
   id?: number
@@ -190,6 +197,28 @@ async function sendMessage() {
     historyList.value.scrollTop = historyList.value.scrollHeight
   }
 
+  try {
+    // 先提交任务拿 taskId，生成在服务端后台跑，连接只负责接收事件
+    const taskId = await submitCodeGenTask(API_BASE_URL, appId.value, prompt)
+    rememberPendingTask(appId.value, taskId)
+    if (requestId !== activeRequest.value) {
+      return
+    }
+    startTaskStream(taskId, aiMessage, requestId)
+  } catch (error) {
+    aiMessage.content = `生成失败：${error instanceof Error ? error.message : '请检查连接后重试。'}`
+    aiMessage.status = 'error'
+    isGenerating.value = false
+    aiStage.value = ''
+    activeStream = undefined
+    forgetPendingTask(appId.value)
+  }
+}
+
+/**
+ * 订阅任务事件并驱动一条 AI 消息：新提交与刷新后恢复走同一段逻辑
+ */
+function startTaskStream(taskId: string, aiMessage: WorkbenchMessage, requestId: number) {
   const scrollToBottom = () => {
     void nextTick(() => {
       if (historyList.value) {
@@ -198,46 +227,68 @@ async function sendMessage() {
     })
   }
 
-  const failWith = (text: string) => {
-    aiMessage.content = text
-    aiMessage.status = 'error'
+  const finish = () => {
     isGenerating.value = false
     aiStage.value = ''
     activeStream = undefined
+    forgetPendingTask(appId.value)
   }
 
-  try {
-    // 先提交任务拿 taskId，生成在服务端后台跑，连接只负责接收事件
-    const taskId = await submitCodeGenTask(API_BASE_URL, appId.value, prompt)
-    if (requestId !== activeRequest.value) {
-      return
-    }
-    activeStream = connectCodeGenTaskStream(API_BASE_URL, taskId, 0, {
-      isActive: () => requestId === activeRequest.value && isGenerating.value,
-      onChunk: (content) => {
-        aiMessage.content += content
-        scrollToBottom()
-      },
-      onStage: (stage) => {
-        aiStage.value = stage
-      },
-      onDone: () => {
-        aiMessage.status = 'complete'
-        isGenerating.value = false
-        aiStage.value = ''
-        activeStream = undefined
-        refreshPreview()
-      },
-      onFailed: (message) => {
-        failWith(`生成失败：${message}`)
-      },
-      onError: (error) => {
-        failWith(`生成失败：${error.message || '请检查连接后重试。'}`)
-      },
-    })
-  } catch (error) {
-    failWith(`生成失败：${error instanceof Error ? error.message : '请检查连接后重试。'}`)
+  activeStream = connectCodeGenTaskStream(API_BASE_URL, taskId, 0, {
+    isActive: () => requestId === activeRequest.value && isGenerating.value,
+    onChunk: (content) => {
+      aiMessage.content += content
+      scrollToBottom()
+    },
+    onStage: (stage) => {
+      aiStage.value = stage
+    },
+    onDone: () => {
+      aiMessage.status = 'complete'
+      finish()
+      refreshPreview()
+    },
+    onFailed: (message) => {
+      aiMessage.content = `生成失败：${message}`
+      aiMessage.status = 'error'
+      finish()
+    },
+    onError: (error) => {
+      aiMessage.content = `生成失败：${error.message || '请检查连接后重试。'}`
+      aiMessage.status = 'error'
+      finish()
+    },
+  })
+}
+
+/**
+ * 刷新或重新进入页面时，接着订阅后端仍在跑的任务
+ */
+async function resumePendingGeneration(appIdValue: string, requestId: number) {
+  const pendingTaskId = readPendingTask(appIdValue)
+  if (!pendingTaskId) {
+    return
   }
+  const active = await fetchActiveCodeGenTask(API_BASE_URL, appIdValue).catch(() => null)
+  if (requestId !== activeRequest.value) {
+    return
+  }
+  if (!active || active.taskId !== pendingTaskId) {
+    forgetPendingTask(appIdValue)
+    return
+  }
+
+  messages.value.push({
+    type: 'ai',
+    content: '',
+    createTime: new Date().toISOString(),
+    status: 'loading',
+    source: 'generated',
+  })
+  const aiMessage = messages.value[messages.value.length - 1]
+  isGenerating.value = true
+  aiStage.value = active.stage || '恢复生成中'
+  startTaskStream(active.taskId, aiMessage, requestId)
 }
 
 function openApplication(id: string | number | undefined) {
@@ -277,6 +328,7 @@ watch(
     }
     void loadCurrentApp(id, requestId)
     void loadHistory(id, requestId)
+    void resumePendingGeneration(id, requestId)
   },
   { immediate: true },
 )

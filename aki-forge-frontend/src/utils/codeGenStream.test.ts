@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { connectCodeGenTaskStream, submitCodeGenTask } from '@/utils/codeGenStream'
+import {
+  connectCodeGenTaskStream,
+  fetchActiveCodeGenTask,
+  forgetPendingTask,
+  readPendingTask,
+  rememberPendingTask,
+  submitCodeGenTask,
+} from '@/utils/codeGenStream'
 
 class MockEventSource {
   static instances: MockEventSource[] = []
@@ -123,5 +130,48 @@ describe('codeGenStream 任务链路', () => {
     stream.emit('failed', JSON.stringify({ message: '模型调用超时' }), '9')
 
     expect(failures).toEqual(['模型调用超时'])
+  })
+
+  it('查询未完成任务时把 taskId 转成字符串', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          code: 0,
+          data: { id: '9001', status: 'running', stage: '生成代码中', progress: 10 },
+        }),
+      }),
+    )
+
+    const active = await fetchActiveCodeGenTask('http://localhost:8123/api', '17')
+
+    expect(active).toEqual({
+      taskId: '9001',
+      status: 'running',
+      stage: '生成代码中',
+      progress: 10,
+    })
+  })
+
+  it('没有未完成任务时返回 null', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: true, json: async () => ({ code: 0, data: null }) }),
+    )
+
+    await expect(fetchActiveCodeGenTask('http://localhost:8123/api', '17')).resolves.toBeNull()
+  })
+
+  it('待恢复任务能记住、读到并清理', () => {
+    rememberPendingTask('17', '9001')
+    expect(readPendingTask('17')).toBe('9001')
+    forgetPendingTask('17')
+    expect(readPendingTask('17')).toBeUndefined()
+  })
+  it('不同应用互不影响', () => {
+    rememberPendingTask('17', '9001')
+    expect(readPendingTask('18')).toBeUndefined()
+    forgetPendingTask('17')
   })
 })

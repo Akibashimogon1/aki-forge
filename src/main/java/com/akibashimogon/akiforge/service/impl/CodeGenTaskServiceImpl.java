@@ -11,6 +11,7 @@ import com.akibashimogon.akiforge.model.entity.User;
 import com.akibashimogon.akiforge.model.enums.CodeGenTaskStatusEnum;
 import com.akibashimogon.akiforge.service.AppService;
 import com.akibashimogon.akiforge.service.CodeGenTaskService;
+import com.mybatisflex.core.query.QueryWrapper;
 import com.mybatisflex.spring.service.impl.ServiceImpl;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -90,10 +91,21 @@ public class CodeGenTaskServiceImpl extends ServiceImpl<CodeGenTaskMapper, CodeG
         return task;
     }
 
+    @Override
+    public CodeGenTask getActiveTask(Long appId, User loginUser) {
+        ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用 id 错误");
+        ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR);
+        return this.getOne(QueryWrapper.create()
+                .eq("appId", appId)
+                .eq("userId", loginUser.getId())
+                .in("status", CodeGenTaskStatusEnum.QUEUED.getValue(), CodeGenTaskStatusEnum.RUNNING.getValue())
+                .orderBy("id", false)
+                .limit(1));
+    }
+
     /**
      * 执行任务：先排队拿槽位，再消费生成流并实时推送事件
-     */
-    private void execute(CodeGenTask task, String message, User loginUser) {
+     */    private void execute(CodeGenTask task, String message, User loginUser) {
         Long taskId = task.getId();
         Long userId = task.getUserId();
         Semaphore userSlot = userSlots.computeIfAbsent(userId, key -> new Semaphore(1, true));

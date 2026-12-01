@@ -17,6 +17,7 @@ import com.akibashimogon.akiforge.exception.ThrowUtils;
 import com.akibashimogon.akiforge.langgraph4j.TaskStreamHub;
 import com.akibashimogon.akiforge.model.dto.app.*;
 import com.akibashimogon.akiforge.model.dto.codegen.CodeGenSubmitRequest;
+import com.akibashimogon.akiforge.model.entity.CodeGenTask;
 import com.akibashimogon.akiforge.model.entity.User;
 import com.akibashimogon.akiforge.model.vo.AppVO;
 import com.akibashimogon.akiforge.ratelimter.annotation.RateLimit;
@@ -150,6 +151,15 @@ public class AppController {
         emitter.onTimeout(subscription::close);
         emitter.onError(error -> subscription.close());
         return emitter;
+    }
+
+    /**
+     * 查询该应用下尚未结束的生成任务，刷新页面后据此接着订阅
+     */
+    @GetMapping("/gen/active")
+    public BaseResponse<CodeGenTask> getActiveGenTask(@RequestParam Long appId, HttpServletRequest request) {
+        User loginUser = userService.getLoginUser(request);
+        return ResultUtils.success(codeGenTaskService.getActiveTask(appId, loginUser));
     }
 
     /**
