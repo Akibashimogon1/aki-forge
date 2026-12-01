@@ -44,12 +44,12 @@ class MockEventSource {
     this.readyState = MockEventSource.CLOSED
   }
 
-  sendChunk(content: string) {
-    this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ d: content }) }))
+  sendChunk(content: string, id?: number) {
+    this.sendEvent('chunk', JSON.stringify({ d: content }), id ? String(id) : '')
   }
 
-  sendEvent(type: string, data = '') {
-    const event = new MessageEvent(type, { data })
+  sendEvent(type: string, data = '', id = '') {
+    const event = new MessageEvent(type, { data, lastEventId: id })
     this.listeners.get(type)?.forEach((listener) => listener(event))
   }
 }
@@ -61,6 +61,13 @@ describe('WorkbenchPage code generation', () => {
 
   beforeEach(async () => {
     vi.stubGlobal('EventSource', MockEventSource)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ code: 0, data: '9001', message: 'ok' }),
+      }),
+    )
     vi.mocked(listMyAppVoByPage).mockResolvedValue({
       data: { code: 0, data: { records: [{ id: 17, appName: '测试应用' }] } },
     } as Awaited<ReturnType<typeof listMyAppVoByPage>>)
@@ -106,16 +113,18 @@ describe('WorkbenchPage code generation', () => {
       '帮我完善应用首页',
     )
     expect(host.querySelector('.send-button')?.textContent).toContain('生成中')
-    expect(host.querySelector('.generation-status')?.textContent).toContain('正在生成')
+    expect(host.querySelector('.generation-status')?.textContent).toContain('提交任务中')
 
     const stream = MockEventSource.instance
-    expect(stream.url).toContain('/app/chat/gen/code?')
+    expect(stream.url).toContain('/app/gen/stream?')
+    expect(stream.url).toContain('taskId=9001')
+    expect(stream.url).toContain('afterSeq=0')
     expect(stream.options?.withCredentials).toBe(true)
-    stream.sendChunk('第一段')
+    stream.sendChunk('第一段', 3)
     await nextTick()
     expect(host.querySelector('.message-ai .message-body')?.textContent).toBe('第一段')
 
-    stream.sendChunk('第二段')
+    stream.sendChunk('第二段', 4)
     await nextTick()
     expect(host.querySelector('.message-ai .message-body')?.textContent).toBe('第一段第二段')
 

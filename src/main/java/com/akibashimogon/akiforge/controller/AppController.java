@@ -14,7 +14,9 @@ import com.akibashimogon.akiforge.constant.UserConstant;
 import com.akibashimogon.akiforge.exception.BusinessException;
 import com.akibashimogon.akiforge.exception.ErrorCode;
 import com.akibashimogon.akiforge.exception.ThrowUtils;
+import com.akibashimogon.akiforge.langgraph4j.TaskStreamHub;
 import com.akibashimogon.akiforge.model.dto.app.*;
+import com.akibashimogon.akiforge.model.dto.codegen.CodeGenSubmitRequest;
 import com.akibashimogon.akiforge.model.entity.User;
 import com.akibashimogon.akiforge.model.vo.AppVO;
 import com.akibashimogon.akiforge.ratelimter.annotation.RateLimit;
@@ -30,10 +32,13 @@ import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.*;
 import com.akibashimogon.akiforge.model.entity.App;
 import com.akibashimogon.akiforge.service.AppService;
+import com.akibashimogon.akiforge.service.CodeGenTaskService;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.io.File;
+import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +60,12 @@ public class AppController {
 
     @Resource
     private ProjectDownloadService projectDownloadService;
+
+    @Resource
+    private CodeGenTaskService codeGenTaskService;
+
+    @Resource
+    private TaskStreamHub taskStreamHub;
 
     @GetMapping(value = "/chat/gen/code", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @RateLimit(limitType = RateLimitType.USER, rate = 5, rateInterval = 60, message = "AI 对话请求过于频繁，请稍后再试")
@@ -83,6 +94,62 @@ public class AppController {
                                 .data("")
                                 .build()
                 ));
+    }
+
+    /**
+     * 提交代码生成任务（异步任务化）
+     * <p>
+     * 只落任务并返回 taskId，生成在后台虚拟线程执行；进度与代码块通过 {@code GET /app/gen/stream} 订阅。
+     */
+    @PostMapping("/gen/submit")
+    @RateLimit(limitType = RateLimitType.USER, rate = 10, rateInterval = 60, message = "提交生成任务过于频繁，请稍后再试")
+    public BaseResponse<String> submitCodeGenTask(@RequestBody CodeGenSubmitRequest submitRequest,
+                                                  HttpServletRequest request) {
+        ThrowUtils.throwIf(submitRequest == null, ErrorCode.PARAMS_ERROR);
+        User loginUser = userService.getLoginUser(request);
+        Long taskId = codeGenTaskService.submit(submitRequest.getAppId(), submitRequest.getMessage(), loginUser);
+        return ResultUtils.success(String.valueOf(taskId));
+    }
+
+    /**
+     * 订阅生成任务事件流
+     * <p>
+     * 带上 {@code afterSeq} 时只接收序号更大的事件：先回放缓冲，再接入实时推送，用于断线续传。
+     */
+    @GetMapping(value = "/gen/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter streamCodeGenTask(@RequestParam Long taskId,
+                                        @RequestParam(defaultValue = "0") Long afterSeq,
+                                        HttpServletRequest request) {
+        User loginUser = userService.getLoginUser(request);
+        codeGenTaskService.getTask(taskId, loginUser);
+        SseEmitter emitter = new SseEmitter(30 * 60 * 1000L);
+        TaskStreamHub.Subscription subscription = taskStreamHub.subscribe(taskId, afterSeq, event -> {
+            try {
+                emitter.send(SseEmitter.event()
+                        .id(String.valueOf(event.seq()))
+                        .name(event.type())
+                        .data(event.data()));
+                if ("done".equals(event.type()) || "failed".equals(event.type())) {
+                    emitter.complete();
+                }
+            } catch (IOException e) {
+                // 客户端已断开，订阅清理由 onCompletion 负责
+            }
+        });
+        if (subscription == null) {
+            try {
+                emitter.send(SseEmitter.event().name("failed")
+                        .data("{\"message\":\"任务事件流已失效，请重新提交\"}"));
+            } catch (IOException ignored) {
+                // 连接已断开
+            }
+            emitter.complete();
+            return emitter;
+        }
+        emitter.onCompletion(subscription::close);
+        emitter.onTimeout(subscription::close);
+        emitter.onError(error -> subscription.close());
+        return emitter;
     }
 
     /**

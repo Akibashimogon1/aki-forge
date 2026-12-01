@@ -5,7 +5,7 @@ import { getAppVoById, listMyAppVoByPage } from '@/api/appController'
 import { listAppChatHistory } from '@/api/chatHistoryController'
 import { API_BASE_URL } from '@/config/env'
 import WorkbenchLayout from '@/layouts/WorkbenchLayout.vue'
-import { connectCodeGenStream } from '@/utils/codeGenStream'
+import { connectCodeGenTaskStream, submitCodeGenTask } from '@/utils/codeGenStream'
 
 interface WorkbenchMessage {
   id?: number
@@ -31,9 +31,10 @@ const lastCreateTime = ref<string>()
 const activeRequest = ref(0)
 const userInput = ref('')
 const isGenerating = ref(false)
+const aiStage = ref('')
 const previewVersion = ref(0)
 const historyList = ref<HTMLElement>()
-let activeStream: EventSource | undefined
+let activeStream: (() => void) | undefined
 
 // 后端把 Long 序列化成字符串，appId 超出 JS 安全整数范围（2^53），必须按字符串处理
 const appId = computed(() => String(route.params.appId ?? ''))
@@ -182,54 +183,60 @@ async function sendMessage() {
   })
   const aiMessage = messages.value[messages.value.length - 1]
   isGenerating.value = true
+  aiStage.value = '提交任务中'
   const requestId = activeRequest.value
   await nextTick()
   if (historyList.value) {
     historyList.value.scrollTop = historyList.value.scrollHeight
   }
 
+  const scrollToBottom = () => {
+    void nextTick(() => {
+      if (historyList.value) {
+        historyList.value.scrollTop = historyList.value.scrollHeight
+      }
+    })
+  }
+
+  const failWith = (text: string) => {
+    aiMessage.content = text
+    aiMessage.status = 'error'
+    isGenerating.value = false
+    aiStage.value = ''
+    activeStream = undefined
+  }
+
   try {
-    activeStream = connectCodeGenStream(API_BASE_URL, appId.value, prompt, {
+    // 先提交任务拿 taskId，生成在服务端后台跑，连接只负责接收事件
+    const taskId = await submitCodeGenTask(API_BASE_URL, appId.value, prompt)
+    if (requestId !== activeRequest.value) {
+      return
+    }
+    activeStream = connectCodeGenTaskStream(API_BASE_URL, taskId, 0, {
       isActive: () => requestId === activeRequest.value && isGenerating.value,
       onChunk: (content) => {
         aiMessage.content += content
-        void nextTick(() => {
-          if (historyList.value) {
-            historyList.value.scrollTop = historyList.value.scrollHeight
-          }
-        })
+        scrollToBottom()
+      },
+      onStage: (stage) => {
+        aiStage.value = stage
       },
       onDone: () => {
         aiMessage.status = 'complete'
         isGenerating.value = false
+        aiStage.value = ''
         activeStream = undefined
         refreshPreview()
       },
-      onBusinessError: (errorText) => {
-        aiMessage.content = errorText
-        aiMessage.status = 'error'
-        isGenerating.value = false
-        activeStream = undefined
+      onFailed: (message) => {
+        failWith(`生成失败：${message}`)
       },
       onError: (error) => {
-        aiMessage.content = `生成失败：${error.message || '请检查连接后重试。'}`
-        aiMessage.status = 'error'
-        isGenerating.value = false
-        activeStream?.close()
-        activeStream = undefined
-      },
-      onReconnect: () => {
-        aiMessage.content = '生成连接已中断，请重试。'
-        aiMessage.status = 'error'
-        isGenerating.value = false
-        activeStream = undefined
+        failWith(`生成失败：${error.message || '请检查连接后重试。'}`)
       },
     })
   } catch (error) {
-    aiMessage.content = `生成失败：${error instanceof Error ? error.message : '请检查连接后重试。'}`
-    aiMessage.status = 'error'
-    isGenerating.value = false
-    activeStream = undefined
+    failWith(`生成失败：${error instanceof Error ? error.message : '请检查连接后重试。'}`)
   }
 }
 
@@ -251,9 +258,10 @@ watch(
   appId,
   (id) => {
     const requestId = ++activeRequest.value
-    activeStream?.close()
+    activeStream?.()
     activeStream = undefined
     isGenerating.value = false
+    aiStage.value = ''
     userInput.value = ''
     currentApp.value = undefined
     messages.value = []
@@ -355,7 +363,7 @@ onMounted(() => {
           <div class="composer-footer">
             <span v-if="isGenerating" class="generation-status">
               <span class="pulse-dot" />
-              正在生成…
+              {{ aiStage || '正在生成…' }}
             </span>
             <span v-else class="composer-hint">Enter 发送，Shift+Enter 换行</span>
             <button

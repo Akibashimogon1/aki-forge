@@ -146,8 +146,8 @@ POST /api/eval/run
 - 生成产物目前落在本地目录直接运行，尚未做进程级隔离；静态资源与主站同源，已加 `nosniff`、`frame-ancestors`、`no-referrer` 三个响应头，但没有做独立域隔离。
 - 自愈已覆盖"构建失败 → 读错误日志 → 定点重写 → 二次构建"（见 `docs/eval/self-heal-verification.md`），未覆盖语义错误与交互错误；且只允许写回已提供给模型的最多 6 个源码文件。
 - 评测的"通过"仍是静态要素核对，交互行为没有真实点击验证。
-- 前端工作台（`/workbench/:appId`）已落地三栏暗色布局与流式生成，已在真实浏览器完成长连接点验（`docs/eval/workbench-verification.md`）。第二轮起走增量模式：注入已有源码、只写变更文件、构建成功后清理未被引用文件（`docs/eval/incremental-verification.md`）；增量效果依赖模型遵守"只输出变更文件"的约束，没有做 diff 级强校验。
-- 代码生成在虚拟线程中通过 SSE 长连接推送：一次 Vue 工程全量生成约 41 秒，增量修改约 17–24 秒。客户端断开不会中止后台生成，但也没有断线重连与结果回放，未做过并发压测。
+- 前端工作台（`/workbench/:appId`）已落地三栏暗色布局与流式生成，已在真实浏览器完成长连接点验（`docs/eval/workbench-verification.md`）。生成链路已任务化：提交拿到 taskId，事件流按 taskId 订阅并按事件序号续传（`docs/eval/task-verification.md`）。第二轮起走增量模式：注入已有源码、只写变更文件、构建成功后清理未被引用文件（`docs/eval/incremental-verification.md`）；增量效果依赖模型遵守"只输出变更文件"的约束，没有做 diff 级强校验。
+- 代码生成在虚拟线程中执行，前端工作台改走「提交任务 → 按 taskId 订阅事件流」：`POST /app/gen/submit` 立即返回 taskId，`GET /app/gen/stream` 带 `afterSeq` 回放缓冲区并续上实时推送，断线重连不丢代码块（`docs/eval/task-verification.md`）。一次 Vue 工程全量生成约 41 秒，增量修改约 17–24 秒；事件通道是进程内内存态，重启后已结束任务无法回放，只能按终态重新提交。
 
 ---
 
