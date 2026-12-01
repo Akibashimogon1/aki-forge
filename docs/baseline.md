@@ -111,4 +111,17 @@
 
 ### token 计量仍缺
 
-`EvalRunner` 的 CSV 只有 `case,seconds,success,files,bytes,error` 六列，没有 token 列；流式请求已带 `stream_options.include_usage`，但 usage 没有落库或落表。因此成本列继续留空，不用估算值填充。要补这一列，需要在 `AiModelMonitorListener` 里接住 usage 并按 appId 落表。
+`EvalRunner` 的 CSV 现在是 `case,actualType,expectedType,seconds,success,files,bytes,error` 八列，仍然没有 token 列；流式请求已带 `stream_options.include_usage`，但 usage 没有落库或落表。因此成本列继续留空，不用估算值填充。要补这一列，需要在 `AiModelMonitorListener` 里接住 usage 并按 appId 落表。
+
+## 补充：B11 与 11 条全量（2026-12-01 18:10）
+
+基线之后追加了一条 Vue 用例 B11（用户管理后台，命中"登录/侧边栏/后台"关键词），并让报告记录实际生成类型。整轮结果：
+
+| 用例 | 实际类型 | 预期类型 | 耗时秒 | 成功 | 文件 | 字节 |
+|---|---|---|---:|---|---:|---:|
+| B01–B10 | HTML | HTML | 17.2–37.3 | 是 | 1 | 15.3–35.1 KB |
+| B11 | VUE_PROJECT | VUE_PROJECT | 94.2 | 是 | 11 | 80.7 KB |
+
+全部 10 条 HTML 用例的类型判定与预期一致（无一条 WARN），B11 走了完整 `npm install` + `npm run build` 并产出 `dist`。报告文件 `docs/eval/report-20261201-181050.csv`。
+
+自愈链路的真实验证单独记录在 [self-heal-verification.md](eval/self-heal-verification.md)，其中包含注入方式、节点序列和过程中暴露的三个缺陷。
