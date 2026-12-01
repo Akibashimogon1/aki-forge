@@ -80,4 +80,4 @@
 - 部署链路（`/static/:deployKey` 与「访问 URL」）未点验：本产物 `deployKey` 为空，未做部署。
 - SSE 断线重连（`onReconnect`）未构造真实断网场景验证。
 - 生成为同步阻塞式（41s 期间请求一直挂住），未验证多用户并发下的线程池表现。
-- CI 仍只在本地按等价命令跑过，未在 GitHub Actions 上实际运行。
+- CI 已在 GitHub Actions 真跑：run #1（`983100c`）78 秒通过，run #2（`86219ad`）把 `-q` 去掉后日志里能看到 `Tests run: 44, Failures: 0, Errors: 0, Skipped: 6` 与 `BUILD SUCCESS`，MySQL / Redis 两个 service 容器、建表步骤、JDK 25 与 surefire 报告上传全部在 CI 里完成；入口是 https://github.com/Akibashimogon1/aki-forge/actions 。
