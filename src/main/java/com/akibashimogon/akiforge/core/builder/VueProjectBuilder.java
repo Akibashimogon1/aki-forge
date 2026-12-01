@@ -20,6 +20,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 /**
@@ -37,6 +38,8 @@ public class VueProjectBuilder {
     private static final Set<String> UNIX_ENVIRONMENT_KEYS = Set.of("PATH", "HOME", "LANG");
     private static final int FAILURE_LOG_LIMIT = 2000;
     private static final int BUILD_OUTCOME_LOG_LIMIT = 4000;
+    // 每个进程只注入一次：否则自愈后的二次构建会被再次写坏，自愈永远无法通过
+    private static final AtomicBoolean BUILD_FAILURE_INJECTED = new AtomicBoolean(false);
 
     /**
      * 异步构建 Vue 项目
@@ -121,6 +124,10 @@ public class VueProjectBuilder {
         if (!Boolean.parseBoolean(System.getenv("AKI_INJECT_BUILD_FAILURE"))) {
             return;
         }
+        if (!BUILD_FAILURE_INJECTED.compareAndSet(false, true)) {
+            log.warn("故障注入：本进程已注入过一次，本次跳过（避免把自愈后的构建再次写坏）");
+            return;
+        }
         File target = pickInjectableSourceFile(projectDir);
         if (target == null) {
             log.warn("故障注入：未找到可注入的源码文件，本次跳过");
@@ -138,12 +145,13 @@ public class VueProjectBuilder {
     }
 
     /**
-     * 选注入目标：优先 src/App.vue、src/main.js。
-     * 这两个文件在 SelfHealerNode 按相对路径字典序取前 6 个源码文件时一定在范围内，
-     * 保证模型能看到被注入的坏代码，从而具备修复条件。
+     * 选注入目标：优先 src/main.js，其次 src/App.vue。
+     * main.js 内容最简单（只有挂载逻辑），模型修复时不必处理 Vue 模板插值；
+     * 两者在 SelfHealerNode 按相对路径字典序取前 6 个源码文件时都在范围内，
+     * 保证模型能看到被注入的坏代码。
      */
     private static File pickInjectableSourceFile(File projectDir) {
-        for (String candidate : List.of("src/App.vue", "src/main.js")) {
+        for (String candidate : List.of("src/main.js", "src/App.vue")) {
             File file = new File(projectDir, candidate);
             if (file.isFile()) {
                 return file;
