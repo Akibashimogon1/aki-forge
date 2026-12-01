@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
-Set-Location 'C:\Users\akiba\yu-ai-code-mother'
+$root = if ($PSScriptRoot) { Split-Path -Parent (Split-Path -Parent $PSScriptRoot) } else { (Get-Location).Path }
+Set-Location $root
 
 $checks = @(
     @{ id='B01'; appId='485034077134876672'; items=@(@{n='头像';p='avatar|<img'}, @{n='简介';p='简介|about|个人介绍'}, @{n='项目经历';p='项目|project'}, @{n='联系方式';p='contact|联系|邮箱|email'}) },

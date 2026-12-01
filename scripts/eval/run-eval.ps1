@@ -1,7 +1,8 @@
 param([string[]]$Only = @(), [int]$MaxSeconds = 300)
 
 $ErrorActionPreference = 'Stop'
-Set-Location 'C:\Users\akiba\yu-ai-code-mother'
+$root = if ($PSScriptRoot) { Split-Path -Parent (Split-Path -Parent $PSScriptRoot) } else { (Get-Location).Path }
+Set-Location $root
 
 $cases = @(
     @{ id = 'B01'; prompt = '给我做个个人主页，放头像、简介和项目经历。' },
