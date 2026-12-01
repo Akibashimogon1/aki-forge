@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getAppVoById, listMyAppVoByPage } from '@/api/appController'
 import { listAppChatHistory } from '@/api/chatHistoryController'
 import { API_BASE_URL } from '@/config/env'
 import WorkbenchLayout from '@/layouts/WorkbenchLayout.vue'
+import { connectCodeGenStream } from '@/utils/codeGenStream'
 
 interface WorkbenchMessage {
   id?: number
   type: 'user' | 'ai'
   content: string
   createTime?: string
+  status?: 'loading' | 'complete' | 'error'
+  source?: 'history' | 'generated'
 }
 
 const route = useRoute()
@@ -26,6 +29,11 @@ const historyLoading = ref(false)
 const hasMoreHistory = ref(false)
 const lastCreateTime = ref<string>()
 const activeRequest = ref(0)
+const userInput = ref('')
+const isGenerating = ref(false)
+const previewVersion = ref(0)
+const historyList = ref<HTMLElement>()
+let activeStream: EventSource | undefined
 
 const appId = computed(() => Number(route.params.appId))
 const previewUrl = computed(() => {
@@ -105,6 +113,7 @@ async function loadHistory(id: number, requestId: number, loadOlder = false) {
         type: record.messageType === 'user' ? ('user' as const) : ('ai' as const),
         content: record.message || '',
         createTime: record.createTime,
+        source: 'history' as const,
       }))
       .reverse()
 
@@ -133,6 +142,92 @@ async function loadOlderHistory() {
   }
 }
 
+function refreshPreview() {
+  if (previewUrl.value) {
+    previewVersion.value += 1
+  }
+}
+
+function handleInputKeydown(event: KeyboardEvent) {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault()
+    void sendMessage()
+  }
+}
+
+async function sendMessage() {
+  const prompt = userInput.value.trim()
+  if (!prompt || isGenerating.value || !currentApp.value || !Number.isSafeInteger(appId.value)) {
+    return
+  }
+
+  userInput.value = ''
+  messages.value.push({
+    type: 'user',
+    content: prompt,
+    createTime: new Date().toISOString(),
+    source: 'generated',
+  })
+  messages.value.push({
+    type: 'ai',
+    content: '',
+    createTime: new Date().toISOString(),
+    status: 'loading',
+    source: 'generated',
+  })
+  const aiMessage = messages.value[messages.value.length - 1]
+  isGenerating.value = true
+  const requestId = activeRequest.value
+  await nextTick()
+  if (historyList.value) {
+    historyList.value.scrollTop = historyList.value.scrollHeight
+  }
+
+  try {
+    activeStream = connectCodeGenStream(API_BASE_URL, appId.value, prompt, {
+      isActive: () => requestId === activeRequest.value && isGenerating.value,
+      onChunk: (content) => {
+        aiMessage.content += content
+        void nextTick(() => {
+          if (historyList.value) {
+            historyList.value.scrollTop = historyList.value.scrollHeight
+          }
+        })
+      },
+      onDone: () => {
+        aiMessage.status = 'complete'
+        isGenerating.value = false
+        activeStream = undefined
+        refreshPreview()
+      },
+      onBusinessError: (errorText) => {
+        aiMessage.content = errorText
+        aiMessage.status = 'error'
+        isGenerating.value = false
+        activeStream = undefined
+      },
+      onError: (error) => {
+        aiMessage.content = `生成失败：${error.message || '请检查连接后重试。'}`
+        aiMessage.status = 'error'
+        isGenerating.value = false
+        activeStream?.close()
+        activeStream = undefined
+      },
+      onReconnect: () => {
+        aiMessage.content = '生成连接已中断，请重试。'
+        aiMessage.status = 'error'
+        isGenerating.value = false
+        activeStream = undefined
+      },
+    })
+  } catch (error) {
+    aiMessage.content = `生成失败：${error instanceof Error ? error.message : '请检查连接后重试。'}`
+    aiMessage.status = 'error'
+    isGenerating.value = false
+    activeStream = undefined
+  }
+}
+
 function openApplication(id: number | undefined) {
   if (id) {
     void router.push(`/workbench/${id}`)
@@ -151,6 +246,10 @@ watch(
   appId,
   (id) => {
     const requestId = ++activeRequest.value
+    activeStream?.close()
+    activeStream = undefined
+    isGenerating.value = false
+    userInput.value = ''
     currentApp.value = undefined
     messages.value = []
     lastCreateTime.value = undefined
@@ -175,7 +274,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <WorkbenchLayout :app-name="appName" :access-url="previewUrl">
+  <WorkbenchLayout :app-name="appName" :access-url="previewUrl" @refresh-preview="refreshPreview">
     <template #applications>
       <div class="applications-content">
         <div class="panel-title">应用列表</div>
@@ -206,7 +305,7 @@ onMounted(() => {
           <span class="history-label">历史对话</span>
         </header>
 
-        <div class="history-list">
+        <div ref="historyList" class="history-list">
           <button
             v-if="hasMoreHistory"
             class="load-history-button"
@@ -224,21 +323,56 @@ onMounted(() => {
             v-for="(message, index) in messages"
             :key="message.id || `${message.createTime || 'message'}-${index}`"
             class="message-row"
-            :class="`message-${message.type}`"
+            :class="[`message-${message.type}`, { 'message-error': message.status === 'error' }]"
           >
             <div class="message-meta">
               <strong>{{ message.type === 'user' ? '用户' : 'AI' }}</strong>
+              <span v-if="message.source === 'generated'" class="message-source">本次生成</span>
+              <span v-if="message.status === 'error'" class="message-failure">失败</span>
               <time>{{ formatTime(message.createTime) }}</time>
             </div>
             <div class="message-body">{{ message.content }}</div>
+            <div v-if="message.status === 'loading'" class="message-loading">
+              <span class="pulse-dot" />
+              正在生成…
+            </div>
           </article>
         </div>
+        <form class="composer" @submit.prevent="sendMessage">
+          <textarea
+            v-model="userInput"
+            class="composer-input"
+            placeholder="描述你想要生成或修改的内容"
+            rows="3"
+            :disabled="isGenerating || !currentApp"
+            @keydown="handleInputKeydown"
+          />
+          <div class="composer-footer">
+            <span v-if="isGenerating" class="generation-status">
+              <span class="pulse-dot" />
+              正在生成…
+            </span>
+            <span v-else class="composer-hint">Enter 发送，Shift+Enter 换行</span>
+            <button
+              class="send-button"
+              type="submit"
+              :disabled="isGenerating || !currentApp || !userInput.trim()"
+            >
+              {{ isGenerating ? '生成中' : '发送' }}
+            </button>
+          </div>
+        </form>
       </section>
     </template>
 
     <template #preview>
       <div v-if="previewUrl" class="preview-frame-wrap">
-        <iframe :src="previewUrl" :title="`${appName} 预览`" class="preview-frame" />
+        <iframe
+          :key="previewVersion"
+          :src="previewUrl"
+          :title="`${appName} 预览`"
+          class="preview-frame"
+        />
       </div>
       <div v-else class="preview-placeholder">
         <strong>{{ appError ? '无法加载应用信息' : '应用尚未部署' }}</strong>
@@ -307,7 +441,9 @@ onMounted(() => {
 .conversation-content {
   display: flex;
   flex-direction: column;
+  height: 100%;
   min-height: 100%;
+  overflow: hidden;
 }
 
 .conversation-heading {
@@ -342,6 +478,8 @@ onMounted(() => {
   flex-direction: column;
   align-items: stretch;
   gap: 12px;
+  min-height: 0;
+  overflow: auto;
   padding: 16px 20px 24px;
 }
 
@@ -383,11 +521,23 @@ onMounted(() => {
 .message-meta {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   margin-bottom: 7px;
   color: var(--text-muted);
   font-size: 10px;
+}
+
+.message-meta time {
+  margin-left: auto;
+}
+
+.message-source {
+  color: #8fb8ee;
+}
+
+.message-failure {
+  color: #ff7777;
+  font-weight: 700;
 }
 
 .message-body {
@@ -396,6 +546,100 @@ onMounted(() => {
   font-size: 13px;
   line-height: 1.65;
   white-space: pre-wrap;
+}
+
+.message-error {
+  border-color: #9c3d46;
+  background: #351d24;
+}
+
+.message-error .message-body {
+  color: #ffb4b4;
+}
+
+.message-loading,
+.generation-status,
+.composer-hint {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.message-loading {
+  margin-top: 8px;
+}
+
+.pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #78a9ed;
+  animation: pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.75);
+  }
+}
+
+.composer {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--border);
+  padding: 12px 16px;
+  background: var(--panel);
+}
+
+.composer-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 10px;
+  background: #10141b;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.composer-input:focus {
+  border-color: #526785;
+  outline: none;
+}
+
+.composer-input::placeholder {
+  color: var(--text-muted);
+}
+
+.composer-footer {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 7px;
+}
+
+.send-button {
+  border: 1px solid #4779bb;
+  border-radius: 5px;
+  padding: 6px 13px;
+  background: #315d96;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.send-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .preview-frame-wrap {
