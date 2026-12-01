@@ -1,5 +1,7 @@
 # AkiForge
 
+[![build](https://github.com/Akibashimogon1/aki-forge/actions/workflows/build.yml/badge.svg)](https://github.com/Akibashimogon1/aki-forge/actions/workflows/build.yml)
+
 **把 LLM 生成的应用真正跑起来、验起来、管起来的 AI 代码生成平台。**
 
 大多数"AI 生成网页"项目停在"聊天框吐出一段 HTML"。AkiForge 关注的是吐出来之后的事：产物能不能构建、结构对不对、失败了会不会重试、改动之后效果是变好还是变坏——这些问题都要有可测量的答案。

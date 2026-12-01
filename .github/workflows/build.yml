@@ -55,12 +55,13 @@ jobs:
       - name: 单元测试
         run: |
           chmod +x mvnw
-          ./mvnw -B -q test -DexcludedGroups=external
+          ./mvnw -B test -DexcludedGroups=external
 
       - name: 上传测试报告
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: surefire-reports
           path: target/surefire-reports/
           retention-days: 7
+          if-no-files-found: ignore
