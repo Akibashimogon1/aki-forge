@@ -2,6 +2,7 @@ package com.akibashimogon.akiforge.eval;
 
 import com.akibashimogon.akiforge.constant.AppConstant;
 import com.akibashimogon.akiforge.langgraph4j.CodeGenWorkflow;
+import com.akibashimogon.akiforge.model.enums.CodeGenTypeEnum;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -29,7 +30,7 @@ public class EvalRunner {
     private static final long USER_ID = 1L;
     private static final Duration CASE_TIMEOUT = Duration.ofMinutes(10);
     private static final DateTimeFormatter REPORT_TIMESTAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
-    private static final String CSV_HEADER = "case,seconds,success,files,bytes,error";
+    private static final String CSV_HEADER = "case,actualType,expectedType,seconds,success,files,bytes,error";
 
     @Resource
     private EvalCaseRegistry evalCaseRegistry;
@@ -60,6 +61,7 @@ public class EvalRunner {
             long elapsedMillis = Duration.ofNanos(System.nanoTime() - startedAt).toMillis();
             long files = 0;
             long bytes = 0;
+            String actualType = "none";
             try {
                 Path generatedDirectory = findGeneratedDirectory(appId);
                 if (generatedDirectory == null) {
@@ -68,6 +70,11 @@ public class EvalRunner {
                         error = "未找到生成目录";
                     }
                 } else {
+                    actualType = resolveActualType(generatedDirectory.getFileName().toString());
+                    if (!evalCase.expectedType().name().equals(actualType)) {
+                        log.warn("评测用例 {} 预期类型 {}，实际类型 {}",
+                                evalCase.id(), evalCase.expectedType().name(), actualType);
+                    }
                     OutputStats stats = measureOutput(generatedDirectory);
                     files = stats.files();
                     bytes = stats.bytes();
@@ -78,9 +85,10 @@ public class EvalRunner {
                 log.error("统计评测用例 {} 产物失败", evalCase.id(), e);
             }
 
-            results.add(new CaseResult(evalCase.id(), elapsedMillis, success, files, bytes, error));
-            log.info("评测用例 {} 完成：耗时 {} ms，成功 {}，文件 {}，字节 {}",
-                    evalCase.id(), elapsedMillis, success, files, bytes);
+            results.add(new CaseResult(evalCase.id(), actualType, evalCase.expectedType().name(),
+                    elapsedMillis, success, files, bytes, error));
+            log.info("评测用例 {} 完成：类型 {}，耗时 {} ms，成功 {}，文件 {}，字节 {}",
+                    evalCase.id(), actualType, elapsedMillis, success, files, bytes);
             appId++;
         }
 
@@ -171,6 +179,8 @@ public class EvalRunner {
         for (CaseResult result : results) {
             lines.add(String.join(",",
                     csv(result.id()),
+                    csv(result.actualType()),
+                    csv(result.expectedType()),
                     String.format(Locale.ROOT, "%.3f", result.elapsedMillis() / 1000.0),
                     Boolean.toString(result.success()),
                     Long.toString(result.files()),
@@ -213,7 +223,21 @@ public class EvalRunner {
         return current.isEmpty() ? additional : current + "; " + additional;
     }
 
-    private record CaseResult(String id, long elapsedMillis, boolean success, long files, long bytes, String error) {
+    /**
+     * 从产物目录名（html_/multi_file_/vue_project_ + appId）反推实际生成类型。
+     * 目录前缀由 CodeGenTypeEnum 的 value 决定，不另外硬编码字符串。
+     */
+    private static String resolveActualType(String directoryName) {
+        for (CodeGenTypeEnum type : CodeGenTypeEnum.values()) {
+            if (directoryName.startsWith(type.getValue() + "_")) {
+                return type.name();
+            }
+        }
+        return "none";
+    }
+
+    private record CaseResult(String id, String actualType, String expectedType,
+                              long elapsedMillis, boolean success, long files, long bytes, String error) {
     }
 
     private record OutputStats(long files, long bytes) {
