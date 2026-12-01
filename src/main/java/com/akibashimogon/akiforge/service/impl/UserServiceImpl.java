@@ -15,6 +15,7 @@ import com.akibashimogon.akiforge.model.vo.LoginUserVO;
 import com.akibashimogon.akiforge.model.vo.UserVO;
 import com.akibashimogon.akiforge.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.DigestUtils;
 
@@ -32,6 +33,13 @@ import static com.akibashimogon.akiforge.constant.UserConstant.USER_LOGIN_STATE;
  */
 @Service
 public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements UserService {
+
+    /**
+     * 密码加盐用的固定盐值，走配置（akiforge.security.password-salt），默认 aki。
+     * 换盐会让所有存量密码哈希失效，需要同步重置账密。
+     */
+    @Value("${akiforge.security.password-salt:aki}")
+    private String passwordSalt;
 
     @Override
     public long userRegister(String userAccount, String userPassword, String checkPassword) {
@@ -180,8 +188,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
     @Override
     public String getEncryptPassword(String userPassword) {
-        // 盐值，混淆密码
-        final String SALT = "yupi";
-        return DigestUtils.md5DigestAsHex((userPassword + SALT).getBytes(StandardCharsets.UTF_8));
+        // 盐值，混淆密码，从配置读取
+        return DigestUtils.md5DigestAsHex((userPassword + passwordSalt).getBytes(StandardCharsets.UTF_8));
     }
 }

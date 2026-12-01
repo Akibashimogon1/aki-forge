@@ -80,6 +80,8 @@ START
 $env:DEEPSEEK_API_KEY = "<your-key>"
 ```
 
+密码加盐用的盐值走配置 `akiforge.security.password-salt`（默认 `aki`，可用环境变量 `AKIFORGE_PASSWORD_SALT` 覆盖）。换盐等于让所有存量密码哈希失效，已有账号需要重新注册或重置密码。
+
 4. 启动后端（默认 `http://localhost:8123/api`）：
 
 ```powershell

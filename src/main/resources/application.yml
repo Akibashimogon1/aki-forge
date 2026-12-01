@@ -30,6 +30,10 @@ server:
     session:
       cookie:
         max-age: 2592000
+akiforge:
+  security:
+    # 密码加盐用的固定盐值，可用环境变量覆盖；换盐等于让所有存量密码失效
+    password-salt: ${AKIFORGE_PASSWORD_SALT:aki}
 # springdoc-openapi
 springdoc:
   group-configs:
