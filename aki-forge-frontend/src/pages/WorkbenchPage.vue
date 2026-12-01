@@ -35,7 +35,12 @@ const previewVersion = ref(0)
 const historyList = ref<HTMLElement>()
 let activeStream: EventSource | undefined
 
-const appId = computed(() => Number(route.params.appId))
+// 后端把 Long 序列化成字符串，appId 超出 JS 安全整数范围（2^53），必须按字符串处理
+const appId = computed(() => String(route.params.appId ?? ''))
+
+function isValidAppId(value: string) {
+  return /^\d+$/.test(value) && value !== '0'
+}
 const previewUrl = computed(() => {
   const deployKey = currentApp.value?.deployKey?.trim()
   if (!deployKey) {
@@ -67,10 +72,10 @@ async function loadApplications() {
   }
 }
 
-async function loadCurrentApp(id: number, requestId: number) {
+async function loadCurrentApp(id: string, requestId: number) {
   appError.value = ''
   try {
-    const response = await getAppVoById({ id })
+    const response = await getAppVoById({ id: id as unknown as number })
     if (requestId !== activeRequest.value) {
       return
     }
@@ -86,7 +91,7 @@ async function loadCurrentApp(id: number, requestId: number) {
   }
 }
 
-async function loadHistory(id: number, requestId: number, loadOlder = false) {
+async function loadHistory(id: string, requestId: number, loadOlder = false) {
   if (historyLoading.value) {
     return
   }
@@ -94,7 +99,7 @@ async function loadHistory(id: number, requestId: number, loadOlder = false) {
   historyError.value = ''
   try {
     const response = await listAppChatHistory({
-      appId: id,
+      appId: id as unknown as number,
       pageSize: 10,
       ...(loadOlder && lastCreateTime.value ? { lastCreateTime: lastCreateTime.value } : {}),
     })
@@ -137,7 +142,7 @@ async function loadHistory(id: number, requestId: number, loadOlder = false) {
 }
 
 async function loadOlderHistory() {
-  if (Number.isSafeInteger(appId.value) && appId.value > 0) {
+  if (isValidAppId(appId.value)) {
     await loadHistory(appId.value, activeRequest.value, true)
   }
 }
@@ -157,7 +162,7 @@ function handleInputKeydown(event: KeyboardEvent) {
 
 async function sendMessage() {
   const prompt = userInput.value.trim()
-  if (!prompt || isGenerating.value || !currentApp.value || !Number.isSafeInteger(appId.value)) {
+  if (!prompt || isGenerating.value || !currentApp.value || !isValidAppId(appId.value)) {
     return
   }
 
@@ -228,7 +233,7 @@ async function sendMessage() {
   }
 }
 
-function openApplication(id: number | undefined) {
+function openApplication(id: string | number | undefined) {
   if (id) {
     void router.push(`/workbench/${id}`)
   }
@@ -258,7 +263,7 @@ watch(
     appError.value = ''
     historyError.value = ''
 
-    if (!Number.isSafeInteger(id) || id <= 0) {
+    if (!isValidAppId(id)) {
       appError.value = '应用 ID 无效'
       return
     }
@@ -285,7 +290,7 @@ onMounted(() => {
           v-for="application in applications"
           :key="application.id"
           class="application-item"
-          :class="{ 'application-item-active': application.id === appId }"
+          :class="{ 'application-item-active': String(application.id) === appId }"
           type="button"
           @click="openApplication(application.id)"
         >
