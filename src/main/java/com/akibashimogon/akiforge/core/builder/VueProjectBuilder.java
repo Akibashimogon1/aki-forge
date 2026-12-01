@@ -5,20 +5,28 @@ import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 /**
- * 构建 Vue 项目
+ * 构建 Vue 项目。
+ * <p>
+ * 支持通过环境变量 AKI_INJECT_BUILD_FAILURE=true 注入一次真实构建失败，
+ * 用于验证 project_builder -> self_healer 的自愈闭环。该开关默认关闭，生产不开启。
  */
 @Slf4j
 @Component
@@ -82,6 +90,8 @@ public class VueProjectBuilder {
             appendLog(buildLog, "npm install 执行失败");
             return buildOutcome(false, buildLog.toString());
         }
+        // 故障注入：仅用于验证自愈链路，默认关闭
+        injectBuildFailureIfRequested(projectDir, buildLog);
         // 执行 npm run build
         CommandOutcome buildOutcome = executeNpmBuild(projectDir);
         appendLog(buildLog, buildOutcome.log());
@@ -100,6 +110,62 @@ public class VueProjectBuilder {
         log.info("Vue 项目构建成功，dist 目录：{}", projectPath);
         appendLog(buildLog, "Vue 项目构建成功，dist 目录：" + distDir.getAbsolutePath());
         return buildOutcome(true, buildLog.toString());
+    }
+
+    /**
+     * 可控故障注入：向第一个会被编译、且位于自愈读取范围内的源码文件追加非法语句，
+     * 制造一次真实构建失败，用来验证 project_builder -> self_healer 的闭环。
+     * 默认关闭，只有 AKI_INJECT_BUILD_FAILURE=true 时才生效，不改变任何正常构建行为。
+     */
+    private void injectBuildFailureIfRequested(File projectDir, StringBuilder buildLog) {
+        if (!Boolean.parseBoolean(System.getenv("AKI_INJECT_BUILD_FAILURE"))) {
+            return;
+        }
+        File target = pickInjectableSourceFile(projectDir);
+        if (target == null) {
+            log.warn("故障注入：未找到可注入的源码文件，本次跳过");
+            return;
+        }
+        try (FileWriter writer = new FileWriter(target, StandardCharsets.UTF_8, true)) {
+            writer.write(System.lineSeparator() + "<<<injected-build-failure" + System.lineSeparator());
+        } catch (IOException e) {
+            log.warn("故障注入：写入失败，本次跳过，原因: {}", e.getMessage());
+            return;
+        }
+        String injectedPath = projectDir.toPath().relativize(target.toPath()).toString();
+        log.warn("故障注入：已向 {} 追加非法语句，用于制造构建失败", injectedPath);
+        appendLog(buildLog, "故障注入：已向 " + injectedPath + " 追加非法语句，用于验证自愈链路");
+    }
+
+    /**
+     * 选注入目标：优先 src/App.vue、src/main.js。
+     * 这两个文件在 SelfHealerNode 按相对路径字典序取前 6 个源码文件时一定在范围内，
+     * 保证模型能看到被注入的坏代码，从而具备修复条件。
+     */
+    private static File pickInjectableSourceFile(File projectDir) {
+        for (String candidate : List.of("src/App.vue", "src/main.js")) {
+            File file = new File(projectDir, candidate);
+            if (file.isFile()) {
+                return file;
+            }
+        }
+        File sourceRoot = new File(projectDir, "src");
+        if (!sourceRoot.isDirectory()) {
+            return null;
+        }
+        try (Stream<Path> paths = Files.walk(sourceRoot.toPath())) {
+            return paths.filter(Files::isRegularFile)
+                    .filter(path -> {
+                        String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
+                        return name.endsWith(".vue") || name.endsWith(".js");
+                    })
+                    .min(Comparator.comparing(path -> sourceRoot.toPath().relativize(path).toString()))
+                    .map(Path::toFile)
+                    .orElse(null);
+        } catch (IOException e) {
+            log.warn("故障注入：扫描源码文件失败: {}", e.getMessage());
+            return null;
+        }
     }
 
     /**
