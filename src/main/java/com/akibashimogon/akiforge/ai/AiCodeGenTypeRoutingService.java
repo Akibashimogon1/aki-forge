@@ -7,7 +7,6 @@ import dev.langchain4j.service.SystemMessage;
  * AI代码生成类型智能路由服务
  * 使用结构化输出直接返回枚举类型
  *
- * @author yupi
  * @author <a href="https://github.com/akiba-shimogon">akiba-shimogon</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
  */
 public interface AiCodeGenTypeRoutingService {

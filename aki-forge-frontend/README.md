@@ -173,4 +173,4 @@ npm run lint
 
 ## 许可证
 
-MIT，见仓库根目录 [LICENSE](../LICENSE)。本前端是 **yu-ai-code-mother**（程序员鱼皮，MIT）的二次开发衍生作品，原项目版权声明保留在根 LICENSE 与各源码文件的 `@author` 中。
+MIT，第三方授权信息见仓库根目录 [LICENSE](../LICENSE)。

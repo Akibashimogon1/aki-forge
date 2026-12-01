@@ -28,7 +28,6 @@ import static com.akibashimogon.akiforge.constant.UserConstant.USER_LOGIN_STATE;
 /**
  * 用户 服务层实现。
  *
- * @author <a href="https://github.com/liyupi">程序员鱼皮</a>
  * @author <a href="https://github.com/akiba-shimogon">akiba-shimogon</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
  */
 @Service

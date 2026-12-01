@@ -8,7 +8,6 @@ import java.util.regex.Pattern;
 /**
  * 多文件代码解析器（HTML + CSS + JS）
  *
- * @author yupi
  * @author <a href="https://github.com/akiba-shimogon">akiba-shimogon</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
  */
 public class MultiFileCodeParser implements CodeParser<MultiFileCodeResult> {
