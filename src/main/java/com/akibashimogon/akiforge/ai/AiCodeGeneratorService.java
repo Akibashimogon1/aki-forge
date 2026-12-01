@@ -51,4 +51,16 @@ public interface AiCodeGeneratorService {
      */
     @SystemMessage(fromResource = "prompt/codegen-vue-project-system-prompt.txt")
     Flux<String> generateVueProjectCodeStream(String userMessage);
+
+    /**
+     * 在已有项目上做增量修改（流式）
+     * <p>
+     * 与全量生成的差别只在系统提示词：增量模式要求模型只输出发生变更的文件，
+     * 并把用户消息里给出的现有源码作为改动前的真实状态。
+     *
+     * @param userMessage 包含现有源码与本次需求的用户提示词
+     * @return AI 的输出结果
+     */
+    @SystemMessage(fromResource = "prompt/codegen-vue-project-incremental-system-prompt.txt")
+    Flux<String> generateVueProjectCodeStreamIncremental(String userMessage);
 }

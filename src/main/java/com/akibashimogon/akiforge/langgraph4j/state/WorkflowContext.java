@@ -76,6 +76,11 @@ public class WorkflowContext implements Serializable {
     private QualityResult qualityResult;
 
     /**
+     * 是否在已有项目上做增量修改
+     */
+    private boolean incremental;
+
+    /**
      * 错误信息
      */
     private String errorMessage;

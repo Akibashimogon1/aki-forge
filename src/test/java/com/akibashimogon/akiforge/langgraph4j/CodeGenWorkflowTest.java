@@ -43,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -91,7 +92,7 @@ class CodeGenWorkflowTest {
         when(testContext.getBean(VueProjectBuilder.class)).thenReturn(vueProjectBuilder);
 
         when(aiCodeGeneratorFacade.generateAndSaveCodeStream(
-                anyString(), any(CodeGenTypeEnum.class), anyLong()))
+                anyString(), any(CodeGenTypeEnum.class), anyLong(), anyBoolean()))
                 .thenAnswer(invocation -> {
                     CodeGenTypeEnum type = invocation.getArgument(1);
                     Long generationAppId = invocation.getArgument(2);

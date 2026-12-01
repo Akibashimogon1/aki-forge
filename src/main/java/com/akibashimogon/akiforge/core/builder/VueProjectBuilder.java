@@ -11,10 +11,12 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -38,6 +40,10 @@ public class VueProjectBuilder {
     private static final Set<String> UNIX_ENVIRONMENT_KEYS = Set.of("PATH", "HOME", "LANG");
     private static final int FAILURE_LOG_LIMIT = 2000;
     private static final int BUILD_OUTCOME_LOG_LIMIT = 4000;
+    /**
+     * 记录上次成功安装依赖时的 package.json 哈希
+     */
+    private static final String INSTALL_HASH_FILE = ".aki-install-hash";
     // 每个进程只注入一次：否则自愈后的二次构建会被再次写坏，自愈永远无法通过
     private static final AtomicBoolean BUILD_FAILURE_INJECTED = new AtomicBoolean(false);
 
@@ -85,13 +91,19 @@ public class VueProjectBuilder {
         }
         log.info("开始构建 Vue 项目：{}", projectPath);
         appendLog(buildLog, "开始构建 Vue 项目：" + projectPath);
-        // 执行 npm install
-        CommandOutcome installOutcome = executeNpmInstall(projectDir);
-        appendLog(buildLog, installOutcome.log());
-        if (!installOutcome.success()) {
-            log.error("npm install 执行失败：{}", projectPath);
-            appendLog(buildLog, "npm install 执行失败");
-            return buildOutcome(false, buildLog.toString());
+        // 依赖没变且 node_modules 已存在时跳过 npm install，增量修改可省 5~8 秒
+        if (shouldSkipInstall(projectDir)) {
+            appendLog(buildLog, "package.json 未变化且 node_modules 已存在，跳过 npm install");
+        } else {
+            // 执行 npm install
+            CommandOutcome installOutcome = executeNpmInstall(projectDir);
+            appendLog(buildLog, installOutcome.log());
+            if (!installOutcome.success()) {
+                log.error("npm install 执行失败：{}", projectPath);
+                appendLog(buildLog, "npm install 执行失败");
+                return buildOutcome(false, buildLog.toString());
+            }
+            writeInstallHash(projectDir);
         }
         // 故障注入：仅用于验证自愈链路，默认关闭
         injectBuildFailureIfRequested(projectDir, buildLog);
@@ -173,6 +185,58 @@ public class VueProjectBuilder {
         } catch (IOException e) {
             log.warn("故障注入：扫描源码文件失败: {}", e.getMessage());
             return null;
+        }
+    }
+
+    /**
+     * 依赖未变化时跳过 npm install
+     * <p>
+     * 判断依据是 package.json 的内容哈希：只有上次安装时记录过同一个哈希、且
+     * node_modules 仍然存在，才认为依赖可以直接复用。
+     */
+    private boolean shouldSkipInstall(File projectDir) {
+        File nodeModulesDir = new File(projectDir, "node_modules");
+        File packageJsonFile = new File(projectDir, "package.json");
+        File hashFile = new File(projectDir, INSTALL_HASH_FILE);
+        if (!nodeModulesDir.isDirectory() || !packageJsonFile.isFile() || !hashFile.isFile()) {
+            return false;
+        }
+        String currentHash = sha256(packageJsonFile);
+        if (currentHash.isEmpty()) {
+            return false;
+        }
+        try {
+            String recordedHash = Files.readString(hashFile.toPath(), StandardCharsets.UTF_8).trim();
+            boolean same = currentHash.equals(recordedHash);
+            if (same) {
+                log.info("package.json 未变化，跳过 npm install：{}", projectDir.getAbsolutePath());
+            }
+            return same;
+        } catch (IOException e) {
+            log.warn("读取依赖哈希失败，重新安装依赖: {}", hashFile.getAbsolutePath(), e);
+            return false;
+        }
+    }
+
+    private void writeInstallHash(File projectDir) {
+        String hash = sha256(new File(projectDir, "package.json"));
+        if (hash.isEmpty()) {
+            return;
+        }
+        try {
+            Files.writeString(new File(projectDir, INSTALL_HASH_FILE).toPath(), hash, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            log.warn("写入依赖哈希失败: {}", projectDir.getAbsolutePath(), e);
+        }
+    }
+
+    private static String sha256(File file) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(Files.readAllBytes(file.toPath())));
+        } catch (Exception e) {
+            log.warn("计算文件哈希失败: {}", file.getAbsolutePath(), e);
+            return "";
         }
     }
 

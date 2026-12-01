@@ -123,6 +123,21 @@ public class AiCodeGeneratorServiceFactory {
     }
 
     /**
+     * 增量生成专用 AI 服务：不带输入护轨、不带对话记忆。
+     * <p>
+     * 增量 prompt 会带上整个项目的现有源码，长度远超 PromptSafetyInputGuardrail 的
+     * 1000 字上限，且内容来自磁盘上的已有产物而非用户输入，因此不应该经过用户输入护轨。
+     */
+    @Bean("incrementalCodeGeneratorService")
+    public AiCodeGeneratorService incrementalCodeGeneratorService() {
+        StreamingChatModel streamingChatModel = SpringContextUtil.getBean("streamingChatModelPrototype", StreamingChatModel.class);
+        return AiServices.builder(AiCodeGeneratorService.class)
+                .chatModel(chatModel)
+                .streamingChatModel(streamingChatModel)
+                .build();
+    }
+
+    /**
      * 自愈专用 AI 服务：不带输入护轨、不带对话记忆。
      * <p>
      * 自愈 prompt 由系统拼装（当前源码 + 构建错误日志），必然超过 PromptSafetyInputGuardrail

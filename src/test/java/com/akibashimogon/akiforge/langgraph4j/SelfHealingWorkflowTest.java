@@ -39,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -99,7 +100,7 @@ class SelfHealingWorkflowTest {
         when(testContext.getBean(VueProjectCodeFileSaverTemplate.class)).thenReturn(vueProjectCodeFileSaver);
 
         when(codeGeneratorFacade.generateAndSaveCodeStream(
-                anyString(), any(CodeGenTypeEnum.class), anyLong()))
+                anyString(), any(CodeGenTypeEnum.class), anyLong(), anyBoolean()))
                 .thenAnswer(invocation -> {
                     Path generatedDir = Path.of(
                             AppConstant.CODE_OUTPUT_ROOT_DIR,

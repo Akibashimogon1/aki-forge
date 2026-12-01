@@ -47,16 +47,27 @@ public class VueProjectCodeFileSaverTemplate extends CodeFileSaverTemplate<VuePr
             }
         }
 
+        int writtenCount = 0;
         for (VueProjectCodeResult.VueProjectFile projectFile : files) {
             String fileContent = projectFile.getContent() == null ? "" : projectFile.getContent();
             File outputFile = new File(baseDirPath, projectFile.getPath());
+            // 增量场景下模型可能把未变更的文件也返回，内容一致就不重复写盘
+            if (outputFile.isFile()) {
+                String existingContent = FileUtil.readString(outputFile, StandardCharsets.UTF_8);
+                if (existingContent.equals(fileContent)) {
+                    log.info("文件内容未变化，跳过写入: {}", projectFile.getPath());
+                    continue;
+                }
+            }
             File parentDirectory = outputFile.getParentFile();
             if (parentDirectory != null) {
                 FileUtil.mkdir(parentDirectory);
             }
             FileUtil.writeString(fileContent, outputFile.getAbsolutePath(), StandardCharsets.UTF_8);
+            writtenCount++;
             int byteCount = fileContent.getBytes(StandardCharsets.UTF_8).length;
             log.info("写入文件: {} ({} bytes)", projectFile.getPath(), byteCount);
         }
+        log.info("本次共写入 {} 个文件，跳过 {} 个未变化文件", writtenCount, files.size() - writtenCount);
     }
 }

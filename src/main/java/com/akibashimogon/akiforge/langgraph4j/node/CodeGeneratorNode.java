@@ -2,6 +2,7 @@ package com.akibashimogon.akiforge.langgraph4j.node;
 
 import com.akibashimogon.akiforge.constant.AppConstant;
 import com.akibashimogon.akiforge.core.AiCodeGeneratorFacade;
+import com.akibashimogon.akiforge.core.project.ProjectSourceCollector;
 import com.akibashimogon.akiforge.exception.BusinessException;
 import com.akibashimogon.akiforge.exception.ErrorCode;
 import com.akibashimogon.akiforge.langgraph4j.WorkflowStreamRegistry;
@@ -14,6 +15,7 @@ import org.bsc.langgraph4j.action.AsyncNodeAction;
 import org.bsc.langgraph4j.prebuilt.MessagesState;
 import reactor.core.publisher.Flux;
 
+import java.io.File;
 import java.time.Duration;
 
 import static org.bsc.langgraph4j.action.AsyncNodeAction.node_async;
@@ -38,8 +40,26 @@ public class CodeGeneratorNode {
             if (appId == null) {
                 throw new BusinessException(ErrorCode.PARAMS_ERROR, "应用 ID 不能为空");
             }
+            // 判断是否在已有项目上做增量修改：Vue 工程模式且产物目录里已经有入口组件
+            String projectDirPath = String.format("%s/%s_%s", AppConstant.CODE_OUTPUT_ROOT_DIR,
+                    generationType.getValue(), appId);
+            boolean incremental = generationType == CodeGenTypeEnum.VUE_PROJECT
+                    && new File(projectDirPath, "src/App.vue").isFile();
+            if (incremental) {
+                String existingSource = ProjectSourceCollector.collect(new File(projectDirPath));
+                if (existingSource.isBlank()) {
+                    incremental = false;
+                } else {
+                    // 把现有源码拼在需求前面，模型才能看到改动前的真实状态
+                    userMessage = "## 当前项目已有源码\n\n" + existingSource
+                            + "\n## 本次修改需求\n\n" + userMessage;
+                }
+            }
+            context.setIncremental(incremental);
+            log.info("代码生成模式: {}", incremental ? "增量修改（已有项目）" : "全量生成");
             // 调用流式代码生成
-            Flux<String> codeStream = codeGeneratorFacade.generateAndSaveCodeStream(userMessage, generationType, appId);
+            Flux<String> codeStream = codeGeneratorFacade.generateAndSaveCodeStream(userMessage, generationType,
+                    appId, incremental);
             String streamId = context.getStreamId();
             WorkflowStreamRegistry.StreamChannel channel = streamId == null
                     ? null
