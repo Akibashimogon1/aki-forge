@@ -1,10 +1,20 @@
 package com.akibashimogon.akiforge.core.builder;
 
-import cn.hutool.core.util.RuntimeUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -13,6 +23,11 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 @Component
 public class VueProjectBuilder {
+
+    private static final Set<String> WINDOWS_ENVIRONMENT_KEYS = Set.of(
+            "PATH", "SYSTEMROOT", "SYSTEMDRIVE", "TEMP", "TMP", "HOME", "USERPROFILE", "COMSPEC", "PATHEXT", "WINDIR");
+    private static final Set<String> UNIX_ENVIRONMENT_KEYS = Set.of("PATH", "HOME", "LANG");
+    private static final int FAILURE_LOG_LIMIT = 2000;
 
     /**
      * 异步构建 Vue 项目
@@ -105,7 +120,7 @@ public class VueProjectBuilder {
      *
      * @return
      */
-    private boolean isWindows() {
+    private static boolean isWindows() {
         return System.getProperty("os.name").toLowerCase().contains("windows");
     }
 
@@ -118,32 +133,123 @@ public class VueProjectBuilder {
      * @return 是否执行成功
      */
     private boolean executeCommand(File workingDir, String command, int timeoutSeconds) {
+        if (!isAllowedCommand(command)) {
+            log.warn("拒绝执行非白名单命令: {}", command);
+            return false;
+        }
+
+        Process process = null;
         try {
             log.info("在目录 {} 中执行命令: {}", workingDir.getAbsolutePath(), command);
-            Process process = RuntimeUtil.exec(
-                    null,
-                    workingDir,
-                    command.split("\\s+") // 命令分割为数组
-            );
+            String[] commandParts = command.trim().split("\\s+");
+            Map<String, String> sanitizedEnvironment = buildSanitizedEnvironment(System.getenv());
+            List<String> processCommand = new ArrayList<>();
+            if (isWindows()) {
+                processCommand.add(findEnvironmentValue(sanitizedEnvironment, "ComSpec", "cmd.exe"));
+                processCommand.add("/c");
+                processCommand.add(String.join(" ", commandParts));
+            } else {
+                processCommand.addAll(Arrays.asList(commandParts));
+            }
+            ProcessBuilder processBuilder = new ProcessBuilder(processCommand)
+                    .directory(workingDir)
+                    .redirectErrorStream(true);
+            processBuilder.environment().clear();
+            processBuilder.environment().putAll(sanitizedEnvironment);
+            process = processBuilder.start();
+
+            Process outputProcess = process;
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            Thread outputReader = Thread.ofVirtual().name("vue-builder-output-reader").start(() -> {
+                try (InputStream input = outputProcess.getInputStream()) {
+                    input.transferTo(output);
+                } catch (IOException e) {
+                    log.warn("读取构建输出失败: {}", e.getMessage());
+                }
+            });
+
             // 等待进程完成，设置超时
             boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
             if (!finished) {
                 log.error("命令执行超时（{}秒），强制终止进程", timeoutSeconds);
-                process.destroyForcibly();
+                terminateProcessTree(process);
+                outputReader.join();
+                log.error("命令输出末尾: {}", getLogTail(output));
                 return false;
             }
+            outputReader.join();
             int exitCode = process.exitValue();
             if (exitCode == 0) {
                 log.info("命令执行成功: {}", command);
                 return true;
             } else {
-                log.error("命令执行失败，退出码: {}", exitCode);
+                log.error("命令执行失败，退出码: {}，输出末尾: {}", exitCode, getLogTail(output));
                 return false;
             }
-        } catch (Exception e) {
-            log.error("执行命令失败: {}, 错误信息: {}", command, e.getMessage());
+        } catch (InterruptedException e) {
+            if (process != null && process.isAlive()) {
+                terminateProcessTree(process);
+            }
+            Thread.currentThread().interrupt();
+            log.error("等待命令执行被中断: {}", command, e);
+            return false;
+        } catch (IOException | RuntimeException e) {
+            if (process != null && process.isAlive()) {
+                terminateProcessTree(process);
+            }
+            log.error("执行命令失败: {}, 错误信息: {}", command, e.getMessage(), e);
             return false;
         }
+    }
+
+    static Map<String, String> buildSanitizedEnvironment(Map<String, String> source) {
+        Set<String> allowedKeys = isWindows() ? WINDOWS_ENVIRONMENT_KEYS : UNIX_ENVIRONMENT_KEYS;
+        Map<String, String> sanitizedEnvironment = new HashMap<>();
+        source.forEach((name, value) -> {
+            String normalizedName = name.toUpperCase(Locale.ROOT);
+            if (allowedKeys.contains(normalizedName) && !containsSensitiveName(normalizedName)) {
+                sanitizedEnvironment.put(name, value);
+            }
+        });
+        return sanitizedEnvironment;
+    }
+
+    static boolean isAllowedCommand(String command) {
+        if (command == null || command.isBlank()) {
+            return false;
+        }
+        String[] parts = command.trim().split("\\s+");
+        if (!("npm".equals(parts[0]) || "npm.cmd".equals(parts[0]))) {
+            return false;
+        }
+        return (parts.length == 2 && "install".equals(parts[1]))
+                || (parts.length == 3 && "run".equals(parts[1]) && "build".equals(parts[2]));
+    }
+
+    private static boolean containsSensitiveName(String name) {
+        return name.contains("KEY")
+                || name.contains("SECRET")
+                || name.contains("TOKEN")
+                || name.contains("PASSWORD")
+                || name.contains("API");
+    }
+
+    private static String findEnvironmentValue(Map<String, String> environment, String name, String defaultValue) {
+        return environment.entrySet().stream()
+                .filter(entry -> entry.getKey().equalsIgnoreCase(name))
+                .map(Map.Entry::getValue)
+                .findFirst()
+                .orElse(defaultValue);
+    }
+
+    private static void terminateProcessTree(Process process) {
+        process.descendants().forEach(ProcessHandle::destroyForcibly);
+        process.destroyForcibly();
+    }
+
+    private static String getLogTail(ByteArrayOutputStream output) {
+        String buildLog = output.toString(StandardCharsets.UTF_8);
+        return buildLog.substring(Math.max(0, buildLog.length() - FAILURE_LOG_LIMIT));
     }
 
 }

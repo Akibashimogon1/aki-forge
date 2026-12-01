@@ -14,6 +14,9 @@ import java.util.List;
 @Slf4j
 public class VueProjectCodeFileSaverTemplate extends CodeFileSaverTemplate<VueProjectCodeResult> {
 
+    private static final int MAX_FILE_BYTES = 512 * 1024;
+    private static final long MAX_PROJECT_BYTES = 5L * 1024 * 1024;
+
     @Override
     protected CodeGenTypeEnum getCodeType() {
         return CodeGenTypeEnum.VUE_PROJECT;
@@ -27,6 +30,19 @@ public class VueProjectCodeFileSaverTemplate extends CodeFileSaverTemplate<VuePr
         }
         if (files.size() > 12) {
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "Vue 项目文件数量超过限制: " + files.size());
+        }
+
+        long totalBytes = 0;
+        for (VueProjectCodeResult.VueProjectFile projectFile : files) {
+            String fileContent = projectFile.getContent() == null ? "" : projectFile.getContent();
+            int byteCount = fileContent.getBytes(StandardCharsets.UTF_8).length;
+            if (byteCount > MAX_FILE_BYTES) {
+                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "单个文件过大，已拒绝写入");
+            }
+            totalBytes += byteCount;
+            if (totalBytes > MAX_PROJECT_BYTES) {
+                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "工程代码总量过大，已拒绝写入");
+            }
         }
 
         for (VueProjectCodeResult.VueProjectFile projectFile : files) {

@@ -12,8 +12,13 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.util.UriUtils;
 
-import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.regex.Pattern;
 
 /**
  * 静态资源访问
@@ -24,6 +29,7 @@ public class StaticResourceController {
 
     // 应用生成根目录（用于浏览）
     private static final String PREVIEW_ROOT_DIR = AppConstant.CODE_OUTPUT_ROOT_DIR;
+    private static final Pattern DEPLOY_KEY_PATTERN = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
     /**
      * 提供静态资源访问，支持目录重定向
@@ -33,10 +39,23 @@ public class StaticResourceController {
     public ResponseEntity<Resource> serveStaticResource(
             @PathVariable String deployKey,
             HttpServletRequest request) {
+        if (deployKey == null || !DEPLOY_KEY_PATTERN.matcher(deployKey).matches()) {
+            return ResponseEntity.badRequest().build();
+        }
         try {
             // 获取资源路径
-            String resourcePath = (String) request.getAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE);
-            resourcePath = resourcePath.substring(("/static/" + deployKey).length());
+            String handlerPath = (String) request.getAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE);
+            String routePrefix = "/static/" + deployKey;
+            if (handlerPath == null || !handlerPath.startsWith(routePrefix)) {
+                return ResponseEntity.badRequest().build();
+            }
+            String resourcePath;
+            try {
+                resourcePath = UriUtils.decode(
+                        handlerPath.substring(routePrefix.length()), StandardCharsets.UTF_8);
+            } catch (IllegalArgumentException e) {
+                return ResponseEntity.badRequest().build();
+            }
             // 如果是目录访问（不带斜杠），重定向到带斜杠的URL
             if (resourcePath.isEmpty()) {
                 HttpHeaders headers = new HttpHeaders();
@@ -47,18 +66,22 @@ public class StaticResourceController {
             if (resourcePath.equals("/")) {
                 resourcePath = "/index.html";
             }
-            // 构建文件路径
-            String filePath = PREVIEW_ROOT_DIR + "/" + deployKey + resourcePath;
-            File file = new File(filePath);
+            Path root = Path.of(PREVIEW_ROOT_DIR).toAbsolutePath().normalize();
+            Path target = root.resolve(deployKey + resourcePath).normalize();
+            if (!target.startsWith(root)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
             // 检查文件是否存在
-            if (!file.exists()) {
+            if (!Files.exists(target)) {
                 return ResponseEntity.notFound().build();
             }
             // 返回文件资源
-            Resource resource = new FileSystemResource(file);
+            Resource resource = new FileSystemResource(target.toFile());
             return ResponseEntity.ok()
-                    .header("Content-Type", getContentTypeWithCharset(filePath))
+                    .header("Content-Type", getContentTypeWithCharset(target.toString()))
                     .body(resource);
+        } catch (InvalidPathException e) {
+            return ResponseEntity.badRequest().build();
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
