@@ -58,7 +58,7 @@ public class StaticResourceController {
             }
             // 如果是目录访问（不带斜杠），重定向到带斜杠的URL
             if (resourcePath.isEmpty()) {
-                HttpHeaders headers = new HttpHeaders();
+                HttpHeaders headers = securityHeaders();
                 headers.add("Location", request.getRequestURI() + "/");
                 return new ResponseEntity<>(headers, HttpStatus.MOVED_PERMANENTLY);
             }
@@ -77,14 +77,31 @@ public class StaticResourceController {
             }
             // 返回文件资源
             Resource resource = new FileSystemResource(target.toFile());
+            HttpHeaders headers = securityHeaders();
+            headers.set("Content-Type", getContentTypeWithCharset(target.toString()));
             return ResponseEntity.ok()
-                    .header("Content-Type", getContentTypeWithCharset(target.toString()))
+                    .headers(headers)
                     .body(resource);
         } catch (InvalidPathException e) {
             return ResponseEntity.badRequest().build();
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
+    }
+
+    /**
+     * 生成页与主站同源，必须给静态资源预设安全边界。
+     * <p>
+     * nosniff：防浏览器把文本类产物按 MIME 嗅探成脚本执行；
+     * frame-ancestors 'self'：防外部站点把生成页嵌成 iframe 做点击劫持；
+     * no-referrer：防生成页里的外链请求把部署地址带出去。
+     */
+    private static HttpHeaders securityHeaders() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-Content-Type-Options", "nosniff");
+        headers.set("Content-Security-Policy", "frame-ancestors 'self'");
+        headers.set("Referrer-Policy", "no-referrer");
+        return headers;
     }
 
     /**
