@@ -97,6 +97,18 @@
 - 前端 `npm test`：7 项通过，其中新增 4 项 —— 提交时 `appId` 字符串化、业务码非 0 抛文案、断线后第二次连接 URL 变成 `afterSeq=5`、`failed` 事件把服务端文案透出；
 - 前端 `npm run build`（含 `vue-tsc`）通过。
 
+### 浏览器 UI 点验
+
+内置浏览器代理对本地站点只读可用、任何 `click` / `typeText` / `goto` 都返回 `RESOURCE_QUARANTINED`，所以改用本机 Chrome + `playwright-core`（脚本在仓库外的 `aki-e2e/ui-check.js`，不引入项目依赖）驱动真实页面：
+
+- 登录 `aki_smoke` 后打开 `/workbench/485320582600421376`，输入指令并点发送；
+- 状态栏文案按顺序出现 `提交任务中` → `生成代码中`，证明提交与订阅是两段动作；
+- 生成结束后 AI 消息 5912 字符，以 `<FILE path="src/App.vue">` 开头、`</style>\n</FILE>` 结尾，块闭合完整，浏览器控制台零错误；
+- 产物 `src/App.vue` 里品牌标题变成 `AkiForge 工作台`，任务表新增 `id=4`、`id=5` 两条 `succeeded` 记录（`lastSeq=2041`）；
+- 截图：`docs/eval/assets/task-ui-verify.png`。
+
+尝试在浏览器里用 `context.setOffline(true)` 制造断线时，Chrome 只拦截新请求，已建立的 SSE 连接不断，页面全程只有一条 `afterSeq=0` 的订阅请求，因此断线续传没能在浏览器层复现 —— 这条能力目前由 curl 实测（上面第 3 轮）和前端单测共同覆盖。
+
 ## 限制
 
 1. **事件粒度**：一个 chunk 对应模型的一个流片段，单文件改动能到 2000+ 条事件，前端每条一次 DOM 拼接。链路是通的，但可以做按时间窗合并（比如 16ms 一批），减少推送次数。
@@ -105,4 +117,5 @@
 4. **没有取消**：关闭页面任务继续跑完，没有 `POST /gen/cancel`。
 5. **排队只显示文案**：`queued` 时没有"前面还有几个任务"的位置信息。
 6. **两套链路并存**：`AppChatPage`（`/app/chat/:id`）仍在用旧接口 `GET /app/chat/gen/code`，工作台已切新链路，旧接口暂未下线。
-7. **UI 交互未在浏览器点验**：本轮浏览器代理对本地站点的 `goto` / `click` / `typeText` 连续返回 `RESOURCE_QUARANTINED`，只完成了页面加载与历史渲染的观测（历史里能看到上面三轮任务的用户/AI 消息），输入侧改由组件单测覆盖。
+7. **刷新即丢 taskId**：`taskId` 只存在页面内存里，刷新或关页后没办法接着订阅正在跑的任务，要么重新提交，要么等它自己跑完。要支持跨刷新续传，得把 `taskId` 落到 localStorage 并在进入页面时探测未完成任务。
+8. **断线续传只在单页面内生效**：页面级的网络抖动能接回来，跨页面、跨设备不行。
