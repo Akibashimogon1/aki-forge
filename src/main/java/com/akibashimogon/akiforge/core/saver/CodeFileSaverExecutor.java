@@ -14,6 +14,7 @@ import java.io.File;
  * 根据代码生成类型执行相应的保存逻辑
  *
  * @author yupi
+ * @author <a href="https://github.com/akiba-shimogon">akiba-shimogon</a>（2026 衍生改造，版权与授权见根目录 LICENSE）
  */
 public class CodeFileSaverExecutor {
 
