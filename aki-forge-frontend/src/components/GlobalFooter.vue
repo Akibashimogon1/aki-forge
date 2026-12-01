@@ -1,16 +1,7 @@
 <template>
   <a-layout-footer class="footer">
     <div class="footer-content">
-      <p class="copyright">
-        <a
-          href="https://www.codefather.cn"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="author-link"
-        >
-          编程导航原创项目 by 程序员鱼皮
-        </a>
-      </p>
+      <p class="copyright">AkiForge · 生成即构建，构建即验证 · © 2026 akiba-shimogon</p>
     </div>
   </a-layout-footer>
 </template>
