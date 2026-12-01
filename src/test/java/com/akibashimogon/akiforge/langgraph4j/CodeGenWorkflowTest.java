@@ -3,6 +3,7 @@ package com.akibashimogon.akiforge.langgraph4j;
 import com.akibashimogon.akiforge.constant.AppConstant;
 import com.akibashimogon.akiforge.core.AiCodeGeneratorFacade;
 import com.akibashimogon.akiforge.core.builder.VueProjectBuilder;
+import com.akibashimogon.akiforge.exception.BusinessException;
 import com.akibashimogon.akiforge.langgraph4j.ai.CodeQualityCheckService;
 import com.akibashimogon.akiforge.langgraph4j.model.QualityResult;
 import com.akibashimogon.akiforge.langgraph4j.state.WorkflowContext;
@@ -39,6 +40,7 @@ import static org.bsc.langgraph4j.StateGraph.START;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -174,11 +176,45 @@ class CodeGenWorkflowTest {
     void testQualityFailReachesCap() throws Exception {
         ALWAYS_FAIL.set(true);
 
-        WorkflowRun run = runWorkflow(CodeGenTypeEnum.HTML);
+        WorkflowContext initialContext = WorkflowContext.builder()
+                .originalPrompt("创建一个测试网站")
+                .currentStep("初始化")
+                .appId(appId)
+                .userId(1L)
+                .generationType(CodeGenTypeEnum.HTML)
+                .build();
+        CompiledGraph<MessagesState<String>> workflow = new CodeGenWorkflow().createWorkflow();
+        List<String> nodeNames = new ArrayList<>();
 
-        assertEquals(2, countNode(run.businessNodeNames(), "code_generator"));
-        assertFalse(run.businessNodeNames().contains("project_builder"));
-        assertTrue(run.finalContext().getRetryCount() >= 2);
+        assertThrows(BusinessException.class,
+                () -> streamWorkflowAndUnwrapBusinessException(workflow, initialContext, nodeNames));
+
+        List<String> businessNodeNames = nodeNames.stream()
+                .filter(nodeName -> !nodeName.equals("__START__") && !nodeName.equals("__END__"))
+                .toList();
+        assertEquals(2, countNode(businessNodeNames, "code_generator"));
+        assertFalse(businessNodeNames.contains("project_builder"));
+    }
+
+    private void streamWorkflowAndUnwrapBusinessException(
+            CompiledGraph<MessagesState<String>> workflow,
+            WorkflowContext initialContext,
+            List<String> nodeNames) throws BusinessException {
+        try {
+            for (NodeOutput<MessagesState<String>> step : workflow.stream(
+                    Map.of(WorkflowContext.WORKFLOW_CONTEXT_KEY, initialContext))) {
+                nodeNames.add(step.node());
+            }
+        } catch (RuntimeException e) {
+            Throwable cause = e;
+            while (cause != null) {
+                if (cause instanceof BusinessException businessException) {
+                    throw businessException;
+                }
+                cause = cause.getCause();
+            }
+            throw e;
+        }
     }
 
     @Test

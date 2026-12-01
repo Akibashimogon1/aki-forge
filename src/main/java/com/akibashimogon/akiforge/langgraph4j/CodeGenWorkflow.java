@@ -270,8 +270,7 @@ public class CodeGenWorkflow {
         if (qualityResult == null || !qualityResult.getIsValid()) {
             log.error("代码质检失败，需要重新生成代码");
             if (context.getRetryCount() >= 2) {
-                log.warn("代码质检失败次数已达到上限，按生成类型继续结束工作流");
-                return routeBuildOrSkip(state);
+                throw new BusinessException(ErrorCode.OPERATION_ERROR, "代码质检连续失败，已放弃生成");
             }
             return "fail";
         }
