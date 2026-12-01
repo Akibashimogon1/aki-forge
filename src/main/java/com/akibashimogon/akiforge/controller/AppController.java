@@ -163,6 +163,16 @@ public class AppController {
     }
 
     /**
+     * 取消生成任务
+     */
+    @PostMapping("/gen/cancel")
+    public BaseResponse<Boolean> cancelGenTask(@RequestParam Long taskId, HttpServletRequest request) {
+        User loginUser = userService.getLoginUser(request);
+        codeGenTaskService.cancel(taskId, loginUser);
+        return ResultUtils.success(true);
+    }
+
+    /**
      * 应用部署
      *
      * @param appDeployRequest 部署请求

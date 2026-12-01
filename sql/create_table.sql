@@ -71,7 +71,7 @@ create table if not exists code_gen_task
     id           bigint auto_increment comment 'id' primary key,
     appId        bigint                             not null comment '应用 id',
     userId       bigint                             not null comment '用户 id',
-    status       varchar(20)  default 'queued'     not null comment 'queued/running/succeeded/failed',
+    status       varchar(20)  default 'queued'     not null comment 'queued/running/succeeded/failed/canceled',
     stage        varchar(50)  default null         null comment '当前阶段描述',
     progress     int          default 0            not null comment '进度百分比',
     errorMessage varchar(2000) default null        null comment '失败原因',

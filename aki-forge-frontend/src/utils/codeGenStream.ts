@@ -234,6 +234,24 @@ export function connectCodeGenTaskStream(
   return stop
 }
 
+/**
+ * 取消生成任务：排队中的直接收口，生成中的在下一次事件处中止
+ */
+export async function cancelCodeGenTask(
+  baseUrl: string,
+  taskId: string | number,
+): Promise<void> {
+  const url = `${normalizeBaseUrl(baseUrl)}/app/gen/cancel?taskId=${encodeURIComponent(String(taskId))}`
+  const response = await fetch(url, { method: 'POST', credentials: 'include' })
+  if (!response.ok) {
+    throw new Error(`取消失败（HTTP ${response.status}）`)
+  }
+  const body = (await response.json()) as BaseResponse<boolean>
+  if (body.code !== 0) {
+    throw new Error(body.message || '取消失败')
+  }
+}
+
 /** 后端仍在排队或生成中的任务 */
 export interface ActiveCodeGenTask {
   taskId: string

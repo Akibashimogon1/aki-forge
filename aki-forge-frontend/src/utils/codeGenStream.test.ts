@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  cancelCodeGenTask,
   connectCodeGenTaskStream,
   fetchActiveCodeGenTask,
   forgetPendingTask,
@@ -173,5 +174,26 @@ describe('codeGenStream 任务链路', () => {
     rememberPendingTask('17', '9001')
     expect(readPendingTask('18')).toBeUndefined()
     forgetPendingTask('17')
+  })
+
+  it('取消任务走 POST 并把业务错误抛出', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ code: 0, data: true }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await cancelCodeGenTask('http://localhost:8123/api', '9001')
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('http://localhost:8123/api/app/gen/cancel?taskId=9001')
+    expect(init.method).toBe('POST')
+
+    vi.mocked(fetchMock).mockResolvedValue({
+      ok: true,
+      json: async () => ({ code: 40100, data: null, message: '任务已结束，无需取消' }),
+    })
+    await expect(cancelCodeGenTask('http://localhost:8123/api', '9001')).rejects.toThrow(
+      '任务已结束，无需取消',
+    )
   })
 })

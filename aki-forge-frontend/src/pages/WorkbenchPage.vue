@@ -6,6 +6,7 @@ import { listAppChatHistory } from '@/api/chatHistoryController'
 import { API_BASE_URL } from '@/config/env'
 import WorkbenchLayout from '@/layouts/WorkbenchLayout.vue'
 import {
+  cancelCodeGenTask,
   connectCodeGenTaskStream,
   fetchActiveCodeGenTask,
   forgetPendingTask,
@@ -19,7 +20,7 @@ interface WorkbenchMessage {
   type: 'user' | 'ai'
   content: string
   createTime?: string
-  status?: 'loading' | 'complete' | 'error'
+  status?: 'loading' | 'complete' | 'error' | 'canceled'
   source?: 'history' | 'generated'
 }
 
@@ -39,6 +40,8 @@ const activeRequest = ref(0)
 const userInput = ref('')
 const isGenerating = ref(false)
 const aiStage = ref('')
+const activeTaskId = ref('')
+const pendingCancel = ref(false)
 const previewVersion = ref(0)
 const historyList = ref<HTMLElement>()
 let activeStream: (() => void) | undefined
@@ -219,6 +222,11 @@ async function sendMessage() {
  * 订阅任务事件并驱动一条 AI 消息：新提交与刷新后恢复走同一段逻辑
  */
 function startTaskStream(taskId: string, aiMessage: WorkbenchMessage, requestId: number) {
+  activeTaskId.value = taskId
+  if (pendingCancel.value) {
+    pendingCancel.value = false
+    void cancelGeneration()
+  }
   const scrollToBottom = () => {
     void nextTick(() => {
       if (historyList.value) {
@@ -231,6 +239,8 @@ function startTaskStream(taskId: string, aiMessage: WorkbenchMessage, requestId:
     isGenerating.value = false
     aiStage.value = ''
     activeStream = undefined
+    activeTaskId.value = ''
+    pendingCancel.value = false
     forgetPendingTask(appId.value)
   }
 
@@ -249,8 +259,8 @@ function startTaskStream(taskId: string, aiMessage: WorkbenchMessage, requestId:
       refreshPreview()
     },
     onFailed: (message) => {
-      aiMessage.content = `生成失败：${message}`
-      aiMessage.status = 'error'
+      aiMessage.content = message.includes('取消') ? '已取消本次生成' : `生成失败：${message}`
+      aiMessage.status = message.includes('取消') ? 'canceled' : 'error'
       finish()
     },
     onError: (error) => {
@@ -259,6 +269,26 @@ function startTaskStream(taskId: string, aiMessage: WorkbenchMessage, requestId:
       finish()
     },
   })
+}
+
+/**
+ * 取消当前任务，服务端收口后会发 failed 事件，前端按「已取消」处理
+ */
+async function cancelGeneration() {
+  // 提交请求还在飞、taskId 没回来时先记下意图，等 startTaskStream 拿到 id 立刻发
+  if (!activeTaskId.value) {
+    if (isGenerating.value) {
+      pendingCancel.value = true
+      aiStage.value = '正在取消'
+    }
+    return
+  }
+  aiStage.value = '正在取消'
+  try {
+    await cancelCodeGenTask(API_BASE_URL, activeTaskId.value)
+  } catch (error) {
+    aiStage.value = error instanceof Error ? error.message : '取消失败'
+  }
 }
 
 /**
@@ -394,6 +424,7 @@ onMounted(() => {
               <strong>{{ message.type === 'user' ? '用户' : 'AI' }}</strong>
               <span v-if="message.source === 'generated'" class="message-source">本次生成</span>
               <span v-if="message.status === 'error'" class="message-failure">失败</span>
+              <span v-else-if="message.status === 'canceled'" class="message-canceled-tag">已取消</span>
               <time>{{ formatTime(message.createTime) }}</time>
             </div>
             <div class="message-body">{{ message.content }}</div>
@@ -418,6 +449,14 @@ onMounted(() => {
               {{ aiStage || '正在生成…' }}
             </span>
             <span v-else class="composer-hint">Enter 发送，Shift+Enter 换行</span>
+            <button
+              v-if="isGenerating"
+              class="cancel-button"
+              type="button"
+              @click="cancelGeneration"
+            >
+              停止
+            </button>
             <button
               class="send-button"
               type="submit"
@@ -605,6 +644,11 @@ onMounted(() => {
   font-weight: 700;
 }
 
+.message-canceled-tag {
+  color: #9aa3b2;
+  font-weight: 700;
+}
+
 .message-body {
   overflow-wrap: anywhere;
   color: var(--text);
@@ -705,6 +749,17 @@ onMounted(() => {
 .send-button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
+}
+
+.cancel-button {
+  border: 1px solid #7a4a4a;
+  border-radius: 5px;
+  padding: 6px 13px;
+  background: transparent;
+  color: #e08f8f;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }
 
 .preview-frame-wrap {

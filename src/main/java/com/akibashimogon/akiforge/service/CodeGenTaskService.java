@@ -36,4 +36,12 @@ public interface CodeGenTaskService extends IService<CodeGenTask> {
      * @return 未完成任务，没有则返回 null
      */
     CodeGenTask getActiveTask(Long appId, User loginUser);
+
+    /**
+     * 取消任务：排队中的直接收口，生成中的在下一次事件处中止
+     *
+     * @param taskId    任务 id
+     * @param loginUser 当前登录用户
+     */
+    void cancel(Long taskId, User loginUser);
 }

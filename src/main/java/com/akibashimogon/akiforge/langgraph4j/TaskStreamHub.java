@@ -1,6 +1,7 @@
 package com.akibashimogon.akiforge.langgraph4j;
 
 import cn.hutool.json.JSONUtil;
+import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -8,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
@@ -35,11 +37,15 @@ public class TaskStreamHub {
 
     private final Map<Long, TaskChannel> channels = new ConcurrentHashMap<>();
 
+    @Resource
+    private TaskEventStore eventStore;
+
     /**
      * 创建任务通道
      */
     public void create(Long taskId) {
-        channels.put(taskId, new TaskChannel(taskId));
+        eventStore.create(taskId);
+        channels.put(taskId, new TaskChannel(taskId, eventStore));
         sweepFinishedChannels();
     }
 
@@ -95,10 +101,67 @@ public class TaskStreamHub {
      */
     public Subscription subscribe(Long taskId, long afterSeq, Consumer<TaskEvent> consumer) {
         TaskChannel channel = channels.get(taskId);
-        if (channel == null) {
+        if (channel != null) {
+            return channel.subscribe(afterSeq, consumer);
+        }
+        // 内存里没有这个任务（进程重启过），回落到 Redis 里的持久事件
+        return subscribeFromStore(taskId, afterSeq, consumer);
+    }
+
+    /**
+     * 内存通道不存在时从 Redis 回放：有终态就直接结束，否则轮询续接
+     */
+    private Subscription subscribeFromStore(Long taskId, long afterSeq, Consumer<TaskEvent> consumer) {
+        List<TaskEventStore.StoredEvent> stored = eventStore.readAfter(taskId, afterSeq);
+        if (stored.isEmpty()) {
             return null;
         }
-        return channel.subscribe(afterSeq, consumer);
+        long cursor = afterSeq;
+        for (TaskEventStore.StoredEvent event : stored) {
+            cursor = event.seq();
+            safeAccept(consumer, new TaskEvent(event.seq(), event.type(), event.data()));
+            if ("done".equals(event.type()) || "failed".equals(event.type())) {
+                return new Subscription(() -> {
+                });
+            }
+        }
+        return pollStore(taskId, cursor, consumer);
+    }
+
+    /**
+     * 任务还没结束但内存通道已丢失的兜底：按 500ms 轮询新事件
+     */
+    private Subscription pollStore(Long taskId, long startSeq, Consumer<TaskEvent> consumer) {
+        AtomicBoolean running = new AtomicBoolean(true);
+        Thread.startVirtualThread(() -> {
+            long cursor = startSeq;
+            long deadline = System.currentTimeMillis() + CHANNEL_TTL_MILLIS;
+            while (running.get() && System.currentTimeMillis() < deadline) {
+                for (TaskEventStore.StoredEvent event : eventStore.readAfter(taskId, cursor)) {
+                    cursor = event.seq();
+                    safeAccept(consumer, new TaskEvent(event.seq(), event.type(), event.data()));
+                    if ("done".equals(event.type()) || "failed".equals(event.type())) {
+                        running.set(false);
+                        return;
+                    }
+                }
+                try {
+                    Thread.sleep(500);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        });
+        return new Subscription(() -> running.set(false));
+    }
+
+    private static void safeAccept(Consumer<TaskEvent> consumer, TaskEvent event) {
+        try {
+            consumer.accept(event);
+        } catch (Exception e) {
+            log.warn("推送任务事件失败: seq={}", event.seq(), e);
+        }
     }
 
     /**
@@ -146,6 +209,8 @@ public class TaskStreamHub {
 
         private final Long taskId;
 
+        private final TaskEventStore eventStore;
+
         private final List<TaskEvent> buffer = new ArrayList<>();
 
         private final List<Consumer<TaskEvent>> subscribers = new ArrayList<>();
@@ -163,8 +228,9 @@ public class TaskStreamHub {
 
         private String terminalType = null;
 
-        private TaskChannel(Long taskId) {
+        private TaskChannel(Long taskId, TaskEventStore eventStore) {
             this.taskId = taskId;
+            this.eventStore = eventStore;
         }
 
         private synchronized void emit(String type, String data) {
@@ -177,6 +243,7 @@ public class TaskStreamHub {
             if (buffer.size() > MAX_BUFFER_EVENTS) {
                 buffer.remove(0);
             }
+            eventStore.append(taskId, seq, type, data);
             for (Consumer<TaskEvent> subscriber : new ArrayList<>(subscribers)) {
                 try {
                     subscriber.accept(event);
@@ -209,14 +276,6 @@ public class TaskStreamHub {
             });
         }
 
-        private void safeAccept(Consumer<TaskEvent> consumer, TaskEvent event) {
-            try {
-                consumer.accept(event);
-            } catch (Exception e) {
-                log.warn("回放任务事件失败: taskId={}", taskId, e);
-            }
-        }
-
         private synchronized void complete() {
             if (finished) {
                 return;
@@ -226,6 +285,7 @@ public class TaskStreamHub {
             emit("done", "");
             terminalType = "done";
             terminalSeq = seq;
+            eventStore.markFinished(taskId);
         }
 
         private synchronized void fail(String message) {
@@ -237,6 +297,7 @@ public class TaskStreamHub {
             emit("failed", JSONUtil.toJsonStr(Map.of("message", message == null ? "生成失败" : message)));
             terminalType = "failed";
             terminalSeq = seq;
+            eventStore.markFinished(taskId);
         }
 
         private boolean isFinished() {

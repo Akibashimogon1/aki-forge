@@ -12,7 +12,8 @@ public enum CodeGenTaskStatusEnum {
     QUEUED("queued", "排队中"),
     RUNNING("running", "生成中"),
     SUCCEEDED("succeeded", "已完成"),
-    FAILED("failed", "失败");
+    FAILED("failed", "失败"),
+    CANCELED("canceled", "已取消");
 
     private final String value;
 

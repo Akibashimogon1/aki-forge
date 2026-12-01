@@ -1,6 +1,7 @@
 package com.akibashimogon.akiforge.service.impl;
 
 import cn.hutool.core.util.StrUtil;
+import com.akibashimogon.akiforge.exception.BusinessException;
 import com.akibashimogon.akiforge.exception.ErrorCode;
 import com.akibashimogon.akiforge.exception.ThrowUtils;
 import com.akibashimogon.akiforge.langgraph4j.TaskStreamHub;
@@ -17,9 +18,11 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Sinks;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 
@@ -48,6 +51,16 @@ public class CodeGenTaskServiceImpl extends ServiceImpl<CodeGenTaskMapper, CodeG
      * 每用户同时只跑一个生成任务；用户量有限，条目不做主动清理
      */
     private final Map<Long, Semaphore> userSlots = new ConcurrentHashMap<>();
+
+    /**
+     * 已请求取消的任务，执行线程在拿到槽位和每个代码块处检查
+     */
+    private final Set<Long> canceledTasks = ConcurrentHashMap.newKeySet();
+
+    /**
+     * 取消信号，用来立刻中断正在消费的模型流，而不是等下一个代码块
+     */
+    private final Map<Long, Sinks.One<Boolean>> cancelSignals = new ConcurrentHashMap<>();
 
     @Resource
     private AppService appService;
@@ -103,9 +116,37 @@ public class CodeGenTaskServiceImpl extends ServiceImpl<CodeGenTaskMapper, CodeG
                 .limit(1));
     }
 
+    @Override
+    public void cancel(Long taskId, User loginUser) {
+        CodeGenTask task = getTask(taskId, loginUser);
+        CodeGenTaskStatusEnum status = CodeGenTaskStatusEnum.getEnumByValue(task.getStatus());
+        if (status == CodeGenTaskStatusEnum.SUCCEEDED
+                || status == CodeGenTaskStatusEnum.FAILED
+                || status == CodeGenTaskStatusEnum.CANCELED) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "任务已结束，无需取消");
+        }
+        canceledTasks.add(taskId);
+        if (status == CodeGenTaskStatusEnum.QUEUED) {
+            // 还没拿到槽位，直接收口
+            updateProgress(task, CodeGenTaskStatusEnum.CANCELED, "已取消", 0, "任务已取消");
+            taskStreamHub.fail(taskId, "任务已取消");
+            saveLastSeq(task);
+            log.info("排队中的任务已取消: taskId={}", taskId);
+            return;
+        }
+        // 生成中：打标记并发出取消信号，takeUntilOther 会立刻掐断上游模型流
+        taskStreamHub.publishStage(taskId, "正在取消", task.getProgress());
+        Sinks.One<Boolean> signal = cancelSignals.get(taskId);
+        if (signal != null) {
+            signal.tryEmitValue(true);
+        }
+        log.info("已请求取消生成中的任务: taskId={}", taskId);
+    }
+
     /**
      * 执行任务：先排队拿槽位，再消费生成流并实时推送事件
-     */    private void execute(CodeGenTask task, String message, User loginUser) {
+     */
+    private void execute(CodeGenTask task, String message, User loginUser) {
         Long taskId = task.getId();
         Long userId = task.getUserId();
         Semaphore userSlot = userSlots.computeIfAbsent(userId, key -> new Semaphore(1, true));
@@ -116,12 +157,23 @@ public class CodeGenTaskServiceImpl extends ServiceImpl<CodeGenTaskMapper, CodeG
             userAcquired = true;
             globalSlots.acquire();
             globalAcquired = true;
+            throwIfCanceled(taskId);
             updateProgress(task, CodeGenTaskStatusEnum.RUNNING, "生成代码中", 10, null);
+
+            // 取消信号要在调模型之前挂上：凑齐源码、拼提示词这几秒里也可能被取消
+            Sinks.One<Boolean> cancelSignal = Sinks.one();
+            cancelSignals.put(taskId, cancelSignal);
 
             Flux<String> codeStream = appService.chatToGenCode(task.getAppId(), message, loginUser);
             codeStream
-                    .doOnNext(chunk -> taskStreamHub.publishChunk(taskId, chunk))
+                    .takeUntilOther(cancelSignal.asMono())
+                    .doOnNext(chunk -> {
+                        throwIfCanceled(taskId);
+                        taskStreamHub.publishChunk(taskId, chunk);
+                    })
                     .blockLast(TASK_TIMEOUT);
+            // takeUntilOther 正常结束也要再确认一次，避免被取消后误判成功
+            throwIfCanceled(taskId);
 
             updateProgress(task, CodeGenTaskStatusEnum.SUCCEEDED, "已完成", 100, null);
             taskStreamHub.complete(taskId);
@@ -129,17 +181,31 @@ public class CodeGenTaskServiceImpl extends ServiceImpl<CodeGenTaskMapper, CodeG
             log.info("生成任务完成: taskId={}", taskId);
         } catch (Exception e) {
             String errorMessage = StrUtil.isBlank(e.getMessage()) ? "生成失败" : e.getMessage();
-            log.error("生成任务执行失败: taskId={}", taskId, e);
-            updateProgress(task, CodeGenTaskStatusEnum.FAILED, "失败", 0, errorMessage);
-            taskStreamHub.fail(taskId, errorMessage);
+            if (canceledTasks.contains(taskId)) {
+                log.info("生成任务已取消: taskId={}", taskId);
+                updateProgress(task, CodeGenTaskStatusEnum.CANCELED, "已取消", 0, "任务已取消");
+                taskStreamHub.fail(taskId, "任务已取消");
+            } else {
+                log.error("生成任务执行失败: taskId={}", taskId, e);
+                updateProgress(task, CodeGenTaskStatusEnum.FAILED, "失败", 0, errorMessage);
+                taskStreamHub.fail(taskId, errorMessage);
+            }
             saveLastSeq(task);
         } finally {
+            canceledTasks.remove(taskId);
+            cancelSignals.remove(taskId);
             if (globalAcquired) {
                 globalSlots.release();
             }
             if (userAcquired) {
                 userSlot.release();
             }
+        }
+    }
+
+    private void throwIfCanceled(Long taskId) {
+        if (canceledTasks.contains(taskId)) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "任务已取消");
         }
     }
 
