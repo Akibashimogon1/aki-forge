@@ -20,7 +20,7 @@
         </div>
       </div>
 
-      <!-- 操作栏（仅本人或管理员可见） -->
+      <!-- 操作栏（仅本人可见） -->
       <div v-if="showActions" class="app-actions">
         <a-space>
           <a-button type="primary" @click="handleEdit">

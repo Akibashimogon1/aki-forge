@@ -22,32 +22,6 @@
             />
           </a-form-item>
 
-          <a-form-item
-            v-if="isAdmin"
-            label="应用封面"
-            name="cover"
-            extra="支持图片链接，建议尺寸：400x300"
-          >
-            <a-input v-model:value="formData.cover" placeholder="请输入封面图片链接" />
-            <div v-if="formData.cover" class="cover-preview">
-              <a-image
-                :src="formData.cover"
-                :width="200"
-                :height="150"
-                fallback="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
-              />
-            </div>
-          </a-form-item>
-
-          <a-form-item v-if="isAdmin" label="优先级" name="priority" extra="设置为99表示精选应用">
-            <a-input-number
-              v-model:value="formData.priority"
-              :min="0"
-              :max="99"
-              style="width: 200px"
-            />
-          </a-form-item>
-
           <a-form-item label="初始提示词" name="initPrompt">
             <a-textarea
               v-model:value="formData.initPrompt"
@@ -117,11 +91,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { useLoginUserStore } from '@/stores/loginUser'
-import { getAppVoById, updateApp, updateAppByAdmin } from '@/api/appController'
+import { getAppVoById, updateApp } from '@/api/appController'
 import { formatCodeGenType } from '@/utils/codeGenTypes'
 import { formatTime } from '@/utils/time'
 import UserInfo from '@/components/UserInfo.vue'
@@ -141,16 +115,9 @@ const formRef = ref<FormInstance>()
 // 表单数据
 const formData = reactive({
   appName: '',
-  cover: '',
-  priority: 0,
   initPrompt: '',
   codeGenType: '',
   deployKey: '',
-})
-
-// 是否为管理员
-const isAdmin = computed(() => {
-  return loginUserStore.loginUser.userRole === 'admin'
 })
 
 // 表单验证规则
@@ -159,8 +126,6 @@ const rules = {
     { required: true, message: '请输入应用名称', trigger: 'blur' },
     { min: 1, max: 50, message: '应用名称长度在1-50个字符', trigger: 'blur' },
   ],
-  cover: [{ type: 'url', message: '请输入有效的URL', trigger: 'blur' }],
-  priority: [{ type: 'number', min: 0, max: 99, message: '优先级范围0-99', trigger: 'blur' }],
 }
 
 // 获取应用信息
@@ -179,7 +144,7 @@ const fetchAppInfo = async () => {
       appInfo.value = res.data.data
 
       // 检查权限
-      if (!isAdmin.value && appInfo.value.userId !== loginUserStore.loginUser.id) {
+      if (appInfo.value.userId !== loginUserStore.loginUser.id) {
         message.error('您没有权限编辑此应用')
         router.push('/')
         return
@@ -187,8 +152,6 @@ const fetchAppInfo = async () => {
 
       // 填充表单数据
       formData.appName = appInfo.value.appName || ''
-      formData.cover = appInfo.value.cover || ''
-      formData.priority = appInfo.value.priority || 0
       formData.initPrompt = appInfo.value.initPrompt || ''
       formData.codeGenType = appInfo.value.codeGenType || ''
       formData.deployKey = appInfo.value.deployKey || ''
@@ -211,22 +174,10 @@ const handleSubmit = async () => {
 
   submitting.value = true
   try {
-    let res
-    if (isAdmin.value) {
-      // 管理员可以修改更多字段
-      res = await updateAppByAdmin({
-        id: appInfo.value.id,
-        appName: formData.appName,
-        cover: formData.cover,
-        priority: formData.priority,
-      })
-    } else {
-      // 普通用户只能修改应用名称
-      res = await updateApp({
-        id: appInfo.value.id,
-        appName: formData.appName,
-      })
-    }
+    const res = await updateApp({
+      id: appInfo.value.id,
+      appName: formData.appName,
+    })
 
     if (res.data.code === 0) {
       message.success('修改成功')
@@ -247,8 +198,6 @@ const handleSubmit = async () => {
 const resetForm = () => {
   if (appInfo.value) {
     formData.appName = appInfo.value.appName || ''
-    formData.cover = appInfo.value.cover || ''
-    formData.priority = appInfo.value.priority || 0
   }
   formRef.value?.clearValidate()
 }
@@ -296,14 +245,6 @@ onMounted(() => {
 
 .edit-container {
   border-radius: 8px;
-}
-
-.cover-preview {
-  margin-top: 12px;
-  padding: 12px;
-  border: 1px solid #e8e8e8;
-  border-radius: 6px;
-  background: #fafafa;
 }
 
 .form-tip {

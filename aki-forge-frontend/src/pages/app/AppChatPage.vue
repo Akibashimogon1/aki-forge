@@ -195,7 +195,7 @@
     <AppDetailModal
         v-model:open="appDetailVisible"
         :app="appInfo"
-        :show-actions="isOwner || isAdmin"
+        :show-actions="isOwner"
         @edit="editApp"
         @delete="deleteApp"
     />
@@ -290,10 +290,6 @@ const visualEditor = new VisualEditor({
 // 权限相关
 const isOwner = computed(() => {
   return appInfo.value?.userId === loginUserStore.loginUser.id
-})
-
-const isAdmin = computed(() => {
-  return loginUserStore.loginUser.userRole === 'admin'
 })
 
 // 应用详情相关
